@@ -174,3 +174,25 @@ test('업무 시트: 사업체·날짜·중요를 펼치지 않고 바로 선택
   await expect(row).toContainText('중요');
   await expect(row).toContainText('내일');
 });
+
+test('홈 AI 한 줄에도 방식 표시(규칙 기반 분석 · 외부 AI 미연결)', async ({ page }) => {
+  await enterDemo(page, '/');
+  await expect(page.getByTestId('ai-card')).toContainText('규칙 기반 분석 · 외부 AI 미연결');
+});
+
+test('초기화 후 체험을 바꾸면 되돌리기가 다른 체험을 덮어쓰지 않음', async ({ page }) => {
+  await enterDemo(page, '/', { experience: 'sample' });
+  await page.getByTestId('task-row').filter({ hasText: '법인명 후보 정리' }).first().getByTestId('task-check').click();
+  await page.goto('/settings');
+  await page.getByTestId('demo-reset').click();
+  await page.getByTestId('demo-reset').click();
+  const resetToast = page.getByTestId('toast').filter({ hasText: '처음 상태로 되돌렸어요' });
+  await expect(resetToast).toBeVisible();
+  await page.getByTestId('demo-exp-basic').click();
+  await expect(page.getByTestId('mode-badge').first()).toHaveAttribute('data-experience', 'basic');
+  await resetToast.getByRole('button', { name: '되돌리기' }).click();
+  await expect(page.getByTestId('toast').filter({ hasText: '지금은 되돌릴 수 없어요' })).toBeVisible();
+  // 기본 체험은 그대로(사업체 5곳, 업무 0건)
+  await page.goto('/tasks');
+  await expect(page.getByText('할 업무가 없어요')).toBeVisible();
+});

@@ -21,6 +21,10 @@ export const V1_MIGRATED_KEY = 'dasom:demo:v1-migrated';
 export const V1_NOTICE_KEY = 'dasom:demo:v1-notice';
 export const demoKey = (exp: DemoExperience) => `dasom:demo:v2:${exp}`;
 export const demoBackupKey = (exp: DemoExperience) => `dasom:demo:v2:${exp}:backup`;
+/** 백업을 만든 시각. 되돌리기 토스트가 '그때 그 백업'만 복구하도록 확인하는 표(token) */
+export const demoBackupAtKey = (exp: DemoExperience) => `dasom:demo:v2:${exp}:backup-at`;
+/** 처음 상태 그대로(사용자가 아직 아무것도 바꾸지 않음)인지. 이때 초기화하면 기존 백업을 덮어쓰지 않는다 */
+export const demoPristineKey = (exp: DemoExperience) => `dasom:demo:v2:${exp}:pristine`;
 
 export const isExperience = (v: unknown): v is DemoExperience => v === 'basic' || v === 'sample';
 
@@ -80,10 +84,9 @@ export function adoptPresetNames(snap: DataSnapshot, preset: readonly PresetBusi
     const legacy = LEGACY_NAMES.find((l) => l.slot === p.slot && nameKey(l.name) === nameKey(b.name));
     b.name = p.name;
     if (placeholderShortNames(p.slot).includes(b.short_name)) b.short_name = p.short_name;
-    if (legacy && b.icon === legacy.icon) {
-      b.icon = p.icon;
-      b.color = p.color;
-    }
+    // 아이콘·색은 각각 예전 기본값 그대로일 때만 바꾼다(사용자가 고른 값은 유지)
+    if (legacy && b.icon === legacy.icon) b.icon = p.icon;
+    if (legacy && b.color === legacy.color) b.color = p.color;
     if (p.ax_url && !b.external_ax_url) b.external_ax_url = p.ax_url;
     b.version = (b.version ?? 1) + 1;
     b.updated_at = now;
@@ -92,34 +95,57 @@ export function adoptPresetNames(snap: DataSnapshot, preset: readonly PresetBusi
   return changed;
 }
 
+/** 예전(v1) 가상 데이터가 기존 사업체(자리 0~2)에 붙여 두었던 기록 제목. 이 값들은 가상 예시 문구다 */
+const V1_SEED_TITLES = new Set([
+  '세무사 회신 확인',
+  '현장 진행 상황 업데이트',
+  '사업자등록 서류 보완',
+  '거래처 견적 회신 대기',
+  '법인 관련 서류 확인 대기',
+  '세무사 미팅',
+  '주간 현장 회의',
+  '사업장 계약 검토',
+]);
+const V1_SEED_NOTE_PREFIXES = ['현장 미팅 메모:'];
+
 /**
  * v1 체험 기록을 예시 데이터 체험으로 복사할 때, 실제 사업체 이름에 붙으면
  * 사실처럼 보일 수 있는 '손대지 않은 가상 기록'만 복사본에서 뺀다(원본 v1은 그대로).
- * - 기존 사업체(자리 0~2)의 가상 진행 단계(법인 등기·사업자등록·세무사 선임)
+ * - 기존 사업체(자리 0~2, 아직 예전 가상 이름)의 가상 진행 단계(법인 등기·사업자등록·세무사 선임)
+ * - 같은 사업체에 붙은 예전 가상 업무·일정·메모(세무사·법무사·사업자등록 등 사실처럼 보일 수 있음)
  * - 이름에 '(가상)'이 붙은 가상 연락처
+ * 사용자가 한 번이라도 고친 기록(version > 1)과 직접 만든 기록(예전 가상 제목이 아님)은 그대로 옮긴다.
  */
 export function cleanLegacyCopy(snap: DataSnapshot): DataSnapshot {
   const existingSlots = LEGACY_NAMES.filter((l) => l.slot <= 2).map((l) => nameKey(l.name));
   const legacyBizIds = new Set(snap.businesses.filter((b) => existingSlots.includes(nameKey(b.name))).map((b) => b.id));
   const untouched = (r: { version?: number }) => (r.version ?? 1) <= 1;
+  const onLegacy = (r: { business_id: string | null }) => !!r.business_id && legacyBizIds.has(r.business_id);
   return {
     ...snap,
     milestones: snap.milestones.filter((m) => !(legacyBizIds.has(m.business_id) && untouched(m))),
     contacts: snap.contacts.filter((c) => !(untouched(c) && c.name.includes('(가상)'))),
+    tasks: snap.tasks.filter((t) => !(onLegacy(t) && untouched(t) && V1_SEED_TITLES.has(t.title))),
+    events: snap.events.filter((e) => !(onLegacy(e) && untouched(e) && V1_SEED_TITLES.has(e.title))),
+    notes: snap.notes.filter((n) => !(onLegacy(n) && untouched(n) && V1_SEED_NOTE_PREFIXES.some((p) => n.body.startsWith(p)))),
   };
 }
 
-/** v1 → v2:sample (한 번만). v1은 읽기만 한다 */
+/**
+ * v1 → v2:sample (한 번만). v1은 읽기만 한다.
+ * - 예시 데이터 기록이 이미 있으면 절대 덮어쓰지 않는다(이것이 첫 번째 보호).
+ * - '옮김' 표시는 복사본 저장에 성공한 뒤에만 남긴다(저장 실패 시 다음에 다시 시도).
+ */
 export function migrateV1(preset: readonly PresetBusiness[]): boolean {
   try {
+    if (localStorage.getItem(demoKey('sample'))) return false;
     if (localStorage.getItem(V1_MIGRATED_KEY)) return false;
     const v1 = parse(localStorage.getItem(DEMO_V1_KEY));
     if (!v1) return false;
-    localStorage.setItem(V1_MIGRATED_KEY, new Date().toISOString());
-    if (localStorage.getItem(demoKey('sample'))) return false; // 이미 v2가 있으면 덮어쓰지 않는다
     const copy = cleanLegacyCopy(v1);
     adoptPresetNames(copy, preset);
     localStorage.setItem(demoKey('sample'), JSON.stringify(copy));
+    localStorage.setItem(V1_MIGRATED_KEY, new Date().toISOString());
     localStorage.setItem(V1_NOTICE_KEY, '1');
     return true;
   } catch {
@@ -133,11 +159,18 @@ export function createDemoRepo(opts: { experience?: DemoExperience; preset?: rea
   const key = demoKey(experience);
 
   const read = () => parse(localStorage.getItem(key));
-  const write = (s: DataSnapshot) => {
+  /** mark: seed = 막 만든 처음 상태, keep = 처음 상태 표시를 그대로 둠, 없음 = 사용자가 바꿈 */
+  const write = (s: DataSnapshot, mark?: 'seed' | 'keep') => {
     try {
       localStorage.setItem(key, JSON.stringify(s));
     } catch (e) {
       throw new RepoError('브라우저 저장 공간에 저장하지 못했어요.', e);
+    }
+    try {
+      if (mark === 'seed') localStorage.setItem(demoPristineKey(experience), '1');
+      else if (mark !== 'keep') localStorage.removeItem(demoPristineKey(experience));
+    } catch {
+      /* 표시 실패는 데이터에 영향 없음 */
     }
   };
   const ensure = (): DataSnapshot => {
@@ -148,7 +181,7 @@ export function createDemoRepo(opts: { experience?: DemoExperience; preset?: rea
       if (moved) return moved;
     }
     const seed = buildSeed(experience, preset);
-    write(seed);
+    write(seed, 'seed');
     return seed;
   };
 
@@ -157,7 +190,7 @@ export function createDemoRepo(opts: { experience?: DemoExperience; preset?: rea
     experience,
     async load() {
       const s = ensure();
-      if (adoptPresetNames(s, preset)) write(s);
+      if (adoptPresetNames(s, preset)) write(s, 'keep');
       return s;
     },
     async insert<T extends TableName>(table: T, row: RowByTable[T]) {
@@ -214,17 +247,29 @@ export function createDemoRepo(opts: { experience?: DemoExperience; preset?: rea
       write(s);
       return s.profile;
     },
-    /** 지금 체험만 처음 상태로. 직전 기록은 백업해 두고 되돌릴 수 있다. 다른 체험·v1은 그대로 */
+    /**
+     * 지금 체험만 처음 상태로. 직전 기록은 백업해 두고 되돌릴 수 있다. 다른 체험·v1은 그대로.
+     * 아직 처음 상태 그대로라면(바꾼 것이 없음) 기존 백업을 덮어쓰지 않는다 → 두 번 눌러도 사용자 기록 백업이 남는다.
+     * @returns 되돌리기에 쓸 표(token). 백업이 없으면 null
+     */
     async reset() {
       const cur = localStorage.getItem(key);
-      if (cur) localStorage.setItem(demoBackupKey(experience), cur);
-      write(buildSeed(experience, preset));
+      const pristine = localStorage.getItem(demoPristineKey(experience)) === '1';
+      if (cur && !pristine) {
+        localStorage.setItem(demoBackupKey(experience), cur);
+        localStorage.setItem(demoBackupAtKey(experience), `${experience}:${Date.now()}`);
+      }
+      write(buildSeed(experience, preset), 'seed');
+      return parse(localStorage.getItem(demoBackupKey(experience))) ? localStorage.getItem(demoBackupAtKey(experience)) : null;
     },
-    async restoreReset() {
+    /** token이 지금 백업과 같을 때만 복구한다(다른 체험·오래된 백업으로 덮어쓰지 않게) */
+    async restoreReset(token?: string | null) {
       const b = localStorage.getItem(demoBackupKey(experience));
       if (!parse(b)) return false;
-      localStorage.setItem(key, b!);
+      if (token !== undefined && (token === null || localStorage.getItem(demoBackupAtKey(experience)) !== token)) return false;
+      write(parse(b)!);
       localStorage.removeItem(demoBackupKey(experience));
+      localStorage.removeItem(demoBackupAtKey(experience));
       return true;
     },
   };

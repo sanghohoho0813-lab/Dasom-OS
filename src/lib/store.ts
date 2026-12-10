@@ -12,6 +12,7 @@ import { toast } from './toast';
 import { newId } from './factory';
 import type { AppMode, DataSnapshot, Id, Profile, RowByTable, TableName } from './types';
 import type { DemoExperience } from './repo/demoSeed';
+import { useUI } from './ui';
 
 type Status = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -130,6 +131,8 @@ export function setRepoFactory(f: () => Repository) {
 /** 진행 중인 쓰기가 모두 끝난 뒤 저장소를 바꾼다(이전 체험에 쓸 내용이 새 체험으로 새지 않게) */
 async function swapRepo(r: Repository) {
   await Promise.all([...queues.values()].map((p) => p.catch(() => undefined)));
+  // 열려 있던 편집기가 다른 체험의 사업체를 가리킨 채 저장하지 않도록 모두 닫는다
+  useUI.setState({ task: { open: false }, event: { open: false }, note: { open: false }, business: { open: false }, ai: { open: false } });
   await initData(r);
 }
 
@@ -251,21 +254,26 @@ export async function saveProfile(next: Partial<Profile>): Promise<void> {
 }
 
 /** 지금 체험만 처음 상태로(직전 기록은 백업). 성공하면 true */
-export async function resetDemo(): Promise<boolean> {
+/** 초기화 영수증: 어느 체험의 어떤 백업인지. 되돌리기는 이 영수증과 맞을 때만 */
+export type DemoResetTicket = { experience: DemoExperience; token: string | null };
+
+export async function resetDemo(): Promise<DemoResetTicket | null> {
   const r = getRepo();
-  if (r.mode !== 'demo' || !r.reset) return false;
+  if (r.mode !== 'demo' || !r.reset) return null;
   await Promise.all([...queues.values()].map((p) => p.catch(() => undefined)));
-  await r.reset();
+  const token = (await r.reset()) ?? null;
   await refreshData();
   notifyChanged();
-  return true;
+  return { experience: r.experience ?? 'basic', token };
 }
 
-/** 직전 초기화 되돌리기 */
-export async function undoDemoReset(): Promise<boolean> {
+/** 직전 초기화 되돌리기. 체험이 바뀌었거나 백업이 바뀌었으면 하지 않는다(엉뚱한 기록으로 덮어쓰기 방지) */
+export async function undoDemoReset(ticket: DemoResetTicket): Promise<boolean> {
   const r = getRepo();
   if (r.mode !== 'demo' || !r.restoreReset) return false;
-  const ok = await r.restoreReset();
+  if (!ticket.token || r.experience !== ticket.experience) return false;
+  await Promise.all([...queues.values()].map((p) => p.catch(() => undefined)));
+  const ok = await r.restoreReset(ticket.token);
   if (ok) {
     await refreshData();
     notifyChanged();

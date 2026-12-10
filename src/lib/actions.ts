@@ -14,7 +14,7 @@ import {
   safeUrl,
 } from './domain';
 import { makeBusiness, makeContact, makeEvent, makeLink, makeMilestone, makeNote, makeTask } from './factory';
-import { createRow, patchRow, purgeRow, saveProfile, useData } from './store';
+import { createRow, patchRow, purgeRow, refreshData, saveProfile, useData } from './store';
 import { toast } from './toast';
 import { planPresetRegistration, type PresetChoice } from './onboard';
 import type { PresetBusiness } from './preset';
@@ -41,8 +41,20 @@ export type TaskInput = Partial<Omit<Task, 'id' | 'version' | 'created_at' | 'up
   title: string;
 };
 
+/**
+ * 지금 데이터에 없는 사업체를 가리키면 연결을 풀고 '개인'으로 둔다.
+ * (DEMO 체험 전환 직후 열려 있던 편집기 등 — 다른 체험의 사업체 id가 섞이지 않게)
+ */
+function dropUnknownBusiness<T extends { business_id?: Id | null; scope?: Task['scope'] }>(out: T): T {
+  if (out.business_id && !state().businesses.some((b) => b.id === out.business_id)) {
+    out.business_id = null;
+    out.scope = 'personal';
+  }
+  return out;
+}
+
 function sanitizeTask<T extends Partial<Task>>(p: T): T {
-  const out = { ...p };
+  const out = dropUnknownBusiness({ ...p });
   if (out.title !== undefined) out.title = cleanText(out.title, LIMITS.title);
   if (out.memo !== undefined) out.memo = cleanText(out.memo, LIMITS.memo) || null;
   if (out.waiting_on !== undefined) out.waiting_on = cleanText(out.waiting_on, 60) || null;
@@ -207,7 +219,7 @@ export type EventInput = Partial<Omit<CalEvent, 'id' | 'version' | 'created_at' 
 };
 
 function sanitizeEvent<T extends Partial<CalEvent>>(p: T): T {
-  const out = { ...p };
+  const out = dropUnknownBusiness({ ...p });
   if (out.title !== undefined) out.title = cleanText(out.title, LIMITS.title);
   if (out.memo !== undefined) out.memo = cleanText(out.memo, LIMITS.memo) || null;
   if (out.location !== undefined) out.location = cleanText(out.location, 200) || null;
@@ -248,7 +260,7 @@ export async function addNote(input: Partial<Note> & { body: string }): Promise<
     toast('메모 내용을 입력해 주세요.', { tone: 'error' });
     return null;
   }
-  const saved = await createRow('notes', makeNote({ ...input, body }));
+  const saved = await createRow('notes', makeNote(dropUnknownBusiness({ ...input, body })));
   if (saved) toast('메모를 저장했어요.');
   return saved;
 }
@@ -329,28 +341,49 @@ export async function addBusiness(input: BusinessInput): Promise<Business | null
  * 업무·일정·메모 같은 예시 데이터는 만들지 않는다.
  */
 let registering = false;
+type ChildRow = { table: 'milestones'; row: Milestone } | { table: 'links'; row: BizLink };
+
 export async function registerPresetBusinesses(
   preset: readonly PresetBusiness[],
   choices: readonly PresetChoice[],
+  retryRows: readonly ChildRow[] = [],
 ): Promise<{ created: number; skipped: string[]; failed: number } | null> {
   if (registering) return null;
   registering = true;
   try {
+    // 다른 기기에서 이미 등록했을 수 있으므로, 중복 판단 전에 서버의 최신 목록을 다시 읽는다
+    await refreshData();
     const plan = planPresetRegistration(preset, choices, state().businesses);
+    const failedRows: ChildRow[] = [];
+    const saveChild = async (c: ChildRow) => {
+      const ok = c.table === 'milestones' ? await createRow('milestones', c.row) : await createRow('links', c.row);
+      if (!ok) failedRows.push(c);
+    };
+    // 지난번에 사업체는 만들어졌지만 단계·링크 저장에 실패한 것부터 다시 저장
+    for (const c of retryRows) await saveChild(c);
     let created = 0;
-    let failed = 0;
+    let failedBiz = 0;
     for (const b of plan.businesses) {
       const saved = await createRow('businesses', b);
       if (!saved) {
-        failed++;
+        failedBiz++;
         continue;
       }
       created++;
-      for (const m of plan.milestones.filter((x) => x.business_id === b.id)) await createRow('milestones', m);
-      for (const l of plan.links.filter((x) => x.business_id === b.id)) await createRow('links', l);
+      for (const m of plan.milestones.filter((x) => x.business_id === b.id)) await saveChild({ table: 'milestones', row: m });
+      for (const l of plan.links.filter((x) => x.business_id === b.id)) await saveChild({ table: 'links', row: l });
     }
-    if (created) toast(`사업체 ${created}곳을 등록했어요.`);
-    else if (plan.skipped.length && !failed) toast('이미 등록된 사업체예요.');
+    const failed = failedBiz + failedRows.length;
+    if (failed) {
+      // 부분 실패: 빠진 것만 다시 시도(이미 등록된 사업체는 이름으로 건너뜀)
+      toast(`${created ? `사업체 ${created}곳을 등록했지만 ` : ''}${failed}건을 저장하지 못했어요.`, {
+        tone: 'error',
+        duration: 12000,
+        action: { label: '다시 시도', onClick: () => void registerPresetBusinesses(preset, choices, failedRows) },
+      });
+    } else if (created) toast(`사업체 ${created}곳을 등록했어요.`);
+    else if (retryRows.length) toast('빠졌던 항목을 저장했어요.');
+    else if (plan.skipped.length) toast('이미 등록된 사업체예요.');
     return { created, skipped: plan.skipped, failed };
   } finally {
     registering = false;

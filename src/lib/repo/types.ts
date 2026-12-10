@@ -24,9 +24,9 @@ export interface Repository {
   remove(table: TableName, id: Id): Promise<void>;
   saveProfile(profile: Profile): Promise<Profile>;
   /** DEMO 전용: 지금 체험만 처음 상태로(직전 기록은 백업). LIVE에는 없음 */
-  reset?(): Promise<void>;
+  reset?(): Promise<string | null | void>;
   /** DEMO 전용: 직전 초기화 되돌리기 */
-  restoreReset?(): Promise<boolean>;
+  restoreReset?(token?: string | null): Promise<boolean>;
 }
 
 export class ConflictError extends Error {

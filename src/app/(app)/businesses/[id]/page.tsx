@@ -365,9 +365,14 @@ function NewCorpSummary({ biz, items }: { biz: Business; items: Milestone[] }) {
   const links = useData((s) => s.links);
   const prog = businessProgress(items);
   const steps = alive(items).sort((a, b) => a.sort_order - b.sort_order);
-  const startbiz =
-    alive(links).find((l) => l.business_id === biz.id && l.kind === 'official' && safeUrl(l.url)) ??
-    null;
+  // 사용자가 추가한 다른 공식 링크가 아니라, 실제 법인설립시스템 주소일 때만 그 링크를 쓴다
+  const isStartbiz = (url: string) => {
+    const u = safeUrl(url);
+    if (!u) return false;
+    const host = new URL(u).hostname;
+    return host === 'startbiz.go.kr' || host.endsWith('.startbiz.go.kr');
+  };
+  const startbiz = alive(links).find((l) => l.business_id === biz.id && isStartbiz(l.url)) ?? null;
   const href = safeUrl(startbiz?.url) ?? STARTBIZ_URL;
   return (
     <section aria-label="설립 진행 요약" className="mt-5 rounded-[20px] bg-surface p-4 shadow-1 sm:p-5" data-testid="newcorp-summary">

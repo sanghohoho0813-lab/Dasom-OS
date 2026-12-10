@@ -8,7 +8,7 @@
 import Link from 'next/link';
 import { useMemo } from 'react';
 import { AlertCircle, ChevronRight, Sparkles } from 'lucide-react';
-import { runTodayBriefing } from '@/lib/ai';
+import { AI_MODE_LABEL, runTodayBriefing } from '@/lib/ai';
 import { formatKDate, kstParts } from '@/lib/dates';
 import {
   alive,
@@ -240,10 +240,15 @@ export default function HomePage() {
                   data-testid="ai-card"
                 >
                   <Sparkles size={17} className="shrink-0 text-ai" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate text-[0.9375rem] text-ink-2" data-testid="ai-card-headline">
-                    {d.briefing.headline}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[0.9375rem] text-ink-2" data-testid="ai-card-headline">
+                      {d.briefing.headline}
+                    </span>
+                    {/* 모든 AI 결과에 방식 표시 유지 (CLAUDE.md §2-8) */}
+                    <span className="block text-[0.8125rem] text-ink-3" data-testid="ai-mode">
+                      {AI_MODE_LABEL}
+                    </span>
                   </span>
-                  <span className="shrink-0 text-[0.8125rem] text-ink-3">규칙 기반</span>
                   <ChevronRight size={17} className="shrink-0 text-ink-3" aria-hidden="true" />
                 </button>
               )}

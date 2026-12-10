@@ -53,7 +53,7 @@ NEXT_PUBLIC_ENABLE_DEMO=false   # 운영에서 DEMO 버튼을 숨기려면 false
 
 ```
 DASOM_PRESET_BUSINESSES=[{"name":"기존 사업체 이름","ax_url":"https://...vercel.app"},{"name":"두 번째 이름"},{"name":"세 번째 이름"},{"name":"AX 신설법인"},{"name":"화장품 신설법인"}]
-DASOM_PRESET_DEMO=true    # DEMO 화면에 위 이름을 보여 줄지. 남에게 보여 줄 DEMO 주소라면 false
+DASOM_PRESET_DEMO=        # 비워 두면 DEMO 화면에는 실제 이름을 숨김(기본). 실장님만 쓰는 DEMO에서 보려면 true
 ```
 
 - 한 줄 JSON 배열, 순서 = 슬롯 1~5(슬롯 1–3 기존 사업체, 4–5 신설법인).
@@ -61,9 +61,10 @@ DASOM_PRESET_DEMO=true    # DEMO 화면에 위 이름을 보여 줄지. 남에�
   - 대표자·사업자등록번호·설립일 같은 칸은 넣어도 무시한다. 그런 정보는 서류로 확인한 뒤 앱의 `기본 정보`에 직접 입력한다.
   - `ax_url`은 http/https만 받는다.
 - 값이 없거나 JSON이 잘못되면 `운영 사업체 A/B/C`, `AX 신설법인`, `화장품 신설법인`을 쓴다.
-- 이 값은 서버가 요청마다 읽어 화면에 내려 준다. **DEMO 화면을 여는 사람은 이름을 볼 수 있다** → 공개 DEMO라면 `DASOM_PRESET_DEMO=false`.
+- 이 값은 서버가 요청마다 읽어 화면에 내려 준다. DEMO는 로그인 없이 열리므로 **기본적으로 DEMO에는 실제 이름을 보여 주지 않는다**(`운영 사업체 A/B/C` 등). DEMO에서도 실제 이름을 보려면 `DASOM_PRESET_DEMO=true` — 이때는 DEMO 주소를 여는 누구나 이름을 볼 수 있다. 운영에서 DEMO 자체를 숨기려면 `NEXT_PUBLIC_ENABLE_DEMO=false`.
+- LIVE(허용 계정 로그인)에서는 항상 실제 이름을 쓴다.
 - `.env.local`에 넣으면 로컬 E2E 서버도 이 값을 읽는다. 로컬 확인은 명령 앞에 한 번만 붙여 실행한다:
-  `DASOM_PRESET_BUSINESSES='[...]' npx next start -p 3200`
+  `DASOM_PRESET_DEMO=true DASOM_PRESET_BUSINESSES='[...]' npx next start -p 3200`
 - LIVE 첫 로그인 화면에서 이 5곳을 한 번에 등록한다(이름 수정·선택 해제 가능, 같은 이름은 건너뜀). 예시 업무는 LIVE에 들어가지 않는다.
 
 ## 4. 배포 (Vercel 예시, 승인 후)

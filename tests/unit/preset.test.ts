@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parsePreset, PRESET_FALLBACK } from '@/lib/preset';
+import { parsePreset, PRESET_FALLBACK, presetForRequest } from '@/lib/preset';
 import { buildBasicSeed, buildDemoSeed, buildSampleSeed } from '@/lib/repo/demoSeed';
 import {
   adoptPresetNames,
@@ -10,7 +10,9 @@ import {
   demoBackupKey,
   demoKey,
   EXPERIENCE_KEY,
+  migrateV1,
   readExperience,
+  V1_MIGRATED_KEY,
   V1_NOTICE_KEY,
 } from '@/lib/repo/demo';
 import { planPresetRegistration } from '@/lib/onboard';
@@ -157,8 +159,61 @@ describe('예전 체험 기록(v1) 보존·이전', () => {
     // 실제 이름에 붙으면 사실처럼 보일 가상 기록은 복사본에서 뺀다
     expect(s.contacts.some((c) => c.name.includes('(가상)'))).toBe(false);
     expect(s.milestones.some((m) => m.business_id === s.businesses[2].id)).toBe(false);
-    // 업무 등 나머지 기록은 그대로
-    expect(s.tasks.length).toBe(v1.tasks.length);
+    // 예전 가상 업무·일정·메모 중 '기존 사업체(아직 예전 이름)'에 붙은 손대지 않은 것만 뺀다
+    const legacyIds = new Set([v1.businesses[0].id, v1.businesses[2].id]); // [1]은 사용자가 이름을 바꿈
+    const seedTitles = ['세무사 회신 확인', '현장 진행 상황 업데이트', '사업자등록 서류 보완', '거래처 견적 회신 대기', '법인 관련 서류 확인 대기', '세무사 미팅', '주간 현장 회의', '사업장 계약 검토'];
+    const dropped = v1.tasks.filter((t) => t.business_id && legacyIds.has(t.business_id) && t.version <= 1 && seedTitles.includes(t.title));
+    expect(dropped.length).toBeGreaterThan(0);
+    expect(s.tasks.length).toBe(v1.tasks.length - dropped.length);
+    expect(s.tasks.some((t) => t.business_id === v1.businesses[3].id)).toBe(true); // 신설법인 예시는 그대로
+  });
+
+  it('v1 정리: 사용자가 고쳤거나 직접 만든 기록은 기존 사업체에 붙어 있어도 옮긴다', async () => {
+    const v1 = buildDemoSeed();
+    const legacy = ['가온테크', '다온플레이스', '다온컴퍼니', 'AX 신설법인', '뷰티 신설법인'];
+    v1.businesses.forEach((b, i) => (b.name = legacy[i]));
+    const edited = v1.tasks.find((t) => t.title === '현장 진행 상황 업데이트')!;
+    edited.version = 2;
+    v1.tasks.push({ ...edited, id: 'mine', title: '내가 만든 현장 업무', version: 1 });
+    v1.events.push({ ...v1.events[0], id: 'ev-mine', business_id: v1.businesses[0].id, title: '세무사 미팅', version: 2 });
+    mem.setItem(DEMO_V1_KEY, JSON.stringify(v1));
+    const s = await createDemoRepo({ experience: 'sample', preset: TEST_PRESET }).load();
+    expect(s.tasks.some((t) => t.id === edited.id)).toBe(true);
+    expect(s.tasks.some((t) => t.id === 'mine')).toBe(true);
+    expect(s.events.some((e) => e.id === 'ev-mine')).toBe(true);
+  });
+
+  it('v1 복사 저장이 실패하면 옮김 표시를 남기지 않고 다음에 다시 시도한다', async () => {
+    mem.setItem(DEMO_V1_KEY, JSON.stringify(buildDemoSeed()));
+    const orig = mem.setItem.bind(mem);
+    let fail = true;
+    mem.setItem = (k: string, v: string) => {
+      if (fail && k === demoKey('sample') && v.length > 2000) {
+        fail = false;
+        throw new Error('QuotaExceededError');
+      }
+      orig(k, v);
+    };
+    try {
+      expect(migrateV1(TEST_PRESET)).toBe(false);
+      expect(mem.getItem(V1_MIGRATED_KEY)).toBeNull();
+      expect(migrateV1(TEST_PRESET)).toBe(true);
+      expect(mem.getItem(V1_MIGRATED_KEY)).not.toBeNull();
+      expect(migrateV1(TEST_PRESET)).toBe(false); // 한 번만
+    } finally {
+      mem.setItem = orig;
+    }
+  });
+
+  it('이름을 옮길 때 사용자가 고른 색·아이콘은 각각 유지한다', () => {
+    const v1 = buildDemoSeed();
+    v1.businesses[0].name = '가온테크';
+    v1.businesses[0].icon = 'building'; // 예전 기본 아이콘 그대로
+    v1.businesses[0].color = 'emerald' as typeof v1.businesses[0]['color']; // 사용자가 바꾼 색
+    adoptPresetNames(v1, TEST_PRESET);
+    expect(v1.businesses[0].name).toBe('시험 사업체 일');
+    expect(v1.businesses[0].icon).toBe(TEST_PRESET[0].icon);
+    expect(v1.businesses[0].color).toBe('emerald');
   });
   it('이미 v2 기록이 있으면 v1로 덮어쓰지 않고, 초기화해도 v1을 다시 복사하지 않는다', async () => {
     mem.setItem(DEMO_V1_KEY, JSON.stringify(buildDemoSeed()));
@@ -219,5 +274,49 @@ describe('예시 데이터는 LIVE로 가지 않는다 (구조 검사)', () => {
   });
   it('시드 생성기를 쓰는 곳은 DEMO 저장소뿐', () => {
     expect(read('src/lib/repo/demo.ts')).toMatch(/buildSeed/);
+  });
+});
+
+describe('요청별 프리셋 선택 (DEMO에서 실제 이름 숨김이 기본)', () => {
+  const raw = JSON.stringify([{ name: '시험 사업체 일' }]);
+  it('DEMO는 DASOM_PRESET_DEMO=true일 때만 실제 이름', () => {
+    expect(presetForRequest({ raw, demoCookie: true, demoEnabled: true, presetDemo: undefined }).list[0].name).toBe(PRESET_FALLBACK[0].name);
+    expect(presetForRequest({ raw, demoCookie: true, demoEnabled: true, presetDemo: 'false' }).list[0].name).toBe(PRESET_FALLBACK[0].name);
+    expect(presetForRequest({ raw, demoCookie: true, demoEnabled: true, presetDemo: 'TRUE ' }).list[0].name).toBe(PRESET_FALLBACK[0].name);
+    expect(presetForRequest({ raw, demoCookie: true, demoEnabled: true, presetDemo: 'true' }).list[0].name).toBe('시험 사업체 일');
+  });
+  it('LIVE(쿠키 없음)와, 데모가 꺼진 상태에서 남은 데모 쿠키는 LIVE로 보고 실제 이름을 쓴다(proxy와 같은 기준)', () => {
+    expect(presetForRequest({ raw, demoCookie: false, demoEnabled: true, presetDemo: undefined }).list[0].name).toBe('시험 사업체 일');
+    expect(presetForRequest({ raw, demoCookie: true, demoEnabled: false, presetDemo: 'false' }).list[0].name).toBe('시험 사업체 일');
+  });
+});
+
+describe('체험 초기화 백업 보호', () => {
+  it('처음 상태에서 다시 초기화해도 사용자 기록 백업을 덮어쓰지 않는다', async () => {
+    const repo = createDemoRepo({ experience: 'basic', preset: TEST_PRESET });
+    const s = await repo.load();
+    await repo.insert('tasks', { ...buildSampleSeed(TEST_PRESET).tasks[0], business_id: s.businesses[0].id, title: '내 기록' });
+    const t1 = await repo.reset!();
+    expect(t1).toBeTruthy();
+    const t2 = await repo.reset!(); // 바꾼 것 없이 한 번 더
+    expect(t2).toBe(t1); // 같은 백업 유지
+    expect(await repo.restoreReset!(t2 as string)).toBe(true);
+    expect((await repo.load()).tasks.some((t) => t.title === '내 기록')).toBe(true);
+  });
+  it('되돌리기 표가 다르거나 없으면 복구하지 않는다', async () => {
+    const repo = createDemoRepo({ experience: 'basic', preset: TEST_PRESET });
+    await repo.load();
+    await repo.insert('tasks', { ...buildSampleSeed(TEST_PRESET).tasks[0], business_id: null, title: '내 기록' });
+    const token = await repo.reset!();
+    expect(await repo.restoreReset!('basic:0')).toBe(false);
+    expect(await repo.restoreReset!(null)).toBe(false);
+    expect((await repo.load()).tasks.length).toBe(0);
+    expect(await repo.restoreReset!(token as string)).toBe(true);
+    expect(await repo.restoreReset!(token as string)).toBe(false); // 한 번만
+  });
+  it('바꾼 것이 없는 처음 상태를 초기화하면 되돌릴 백업이 없다', async () => {
+    const repo = createDemoRepo({ experience: 'sample', preset: TEST_PRESET });
+    await repo.load();
+    expect(await repo.reset!()).toBeNull();
   });
 });

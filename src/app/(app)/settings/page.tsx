@@ -69,15 +69,23 @@ function DemoExperienceSection() {
           block
           testId="demo-reset"
           onConfirm={async () => {
-            if (!(await resetDemo())) return;
-            toast(`${EXP_EUL[exp]} 처음 상태로 되돌렸어요.`, {
+            const ticket = await resetDemo();
+            if (!ticket) return;
+            toast(`${EXP_EUL[ticket.experience]} 처음 상태로 되돌렸어요.`, {
               duration: 8000,
-              action: {
-                label: '되돌리기',
-                onClick: () => {
-                  void undoDemoReset().then((ok) => ok && toast('초기화 전으로 되돌렸어요.'));
-                },
-              },
+              // 되돌릴 백업이 있을 때만 되돌리기 버튼을 보여 준다
+              ...(ticket.token
+                ? {
+                    action: {
+                      label: '되돌리기',
+                      onClick: () => {
+                        void undoDemoReset(ticket).then((ok) =>
+                          toast(ok ? '초기화 전으로 되돌렸어요.' : '지금은 되돌릴 수 없어요. 체험을 바꿨거나 이미 되돌렸어요.', ok ? undefined : { tone: 'error' }),
+                        );
+                      },
+                    },
+                  }
+                : {}),
             });
           }}
         />

@@ -44,12 +44,12 @@ export const PRESET_FALLBACK: readonly PresetBusiness[] = [
  * 예전 DEMO(v1)의 가상 이름과 짧은 이름 → 자리 번호.
  * 사용자가 이름을 바꾸지 않은 사업체만 새 이름으로 옮기기 위해 쓴다.
  */
-export const LEGACY_NAMES: readonly { slot: number; name: string; short_name: string | null; icon: BusinessIconKey }[] = [
-  { slot: 0, name: '가온테크', short_name: null, icon: 'building' },
-  { slot: 1, name: '다온플레이스', short_name: null, icon: 'grid' },
-  { slot: 2, name: '다온컴퍼니', short_name: null, icon: 'layers' },
-  { slot: 3, name: 'AX 신설법인', short_name: 'AX 신설', icon: 'box' },
-  { slot: 4, name: '뷰티 신설법인', short_name: '뷰티', icon: 'flask' },
+export const LEGACY_NAMES: readonly { slot: number; name: string; short_name: string | null; icon: BusinessIconKey; color: BusinessColor }[] = [
+  { slot: 0, name: '가온테크', short_name: null, icon: 'building', color: 'indigo' },
+  { slot: 1, name: '다온플레이스', short_name: null, icon: 'grid', color: 'rose' },
+  { slot: 2, name: '다온컴퍼니', short_name: null, icon: 'layers', color: 'violet' },
+  { slot: 3, name: 'AX 신설법인', short_name: 'AX 신설', icon: 'box', color: 'violet' },
+  { slot: 4, name: '뷰티 신설법인', short_name: '뷰티', icon: 'flask', color: 'amber' },
 ];
 
 /** 자리 번호별로 '아직 사용자가 바꾸지 않은 이름'으로 볼 수 있는 이름들 */
@@ -110,3 +110,19 @@ export function parsePreset(raw: string | undefined | null): { list: PresetBusin
 
 /** 이름 비교용(앞뒤 공백·대소문자 무시) */
 export const nameKey = (s: string) => s.trim().toLocaleLowerCase('ko-KR');
+
+/**
+ * 요청 하나에 쓸 프리셋을 고른다(서버 레이아웃에서 사용, 순수 함수).
+ * - DEMO 판정은 proxy·클라이언트와 같이 '데모 허용 + 쿠키'.
+ * - DEMO는 로그인 없이 열리므로 presetDemo가 정확히 'true'일 때만 실제 이름을 쓴다(기본 숨김).
+ */
+export function presetForRequest(opts: {
+  raw: string | undefined;
+  demoCookie: boolean;
+  demoEnabled: boolean;
+  presetDemo: string | undefined;
+}): { list: PresetBusiness[]; custom: boolean } {
+  const demo = opts.demoEnabled && opts.demoCookie;
+  if (demo && opts.presetDemo !== 'true') return { list: PRESET_FALLBACK.map((p) => ({ ...p })), custom: false };
+  return parsePreset(opts.raw);
+}
