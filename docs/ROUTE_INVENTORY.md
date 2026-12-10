@@ -13,7 +13,7 @@ AppShell 구성: 상단 시계, 사이드바 또는 하단 메뉴, 전체 메뉴
 | `/businesses` | 사업체 목록 | 사이드바 `사업체` | 하단 `사업체` | `businesses-page`, `biz-filter`, `biz-reorder`, `biz-row`, `biz-ax`(AX 주소 있을 때), `biz-add`, `personal-row` | — | features, experience |
 | `/businesses/[id]` | 사업체 상세 | 사이드바 `사업체 바로가기`, 홈 사업체 현황 | 전체 메뉴 `사업체 바로가기`, 홈 | `business-detail`, `biz-edit`, `ax-link`, `newcorp-summary`(`newcorp-progress`, `newcorp-current`, `startbiz-link`), `biz-next-add`, `biz-tab-*`, `milestones`, `links`, `contacts`, `basic-info` | `?tab=overview\|tasks\|events\|notes` | features, experience |
 | `/notes` | 메모 | 사이드바 `메모` | 전체 메뉴 `메모` | `notes-page`, `note-quick`, `note-list`, `fab-note` | — | features |
-| `/settings` | 설정 | 사이드바 `설정`, 빠른 설정 `전체 설정 열기` | 전체 메뉴 `설정`, 빠른 설정 | `settings-page`, `screen-settings`, `demo-experience-section`(`demo-exp-basic`, `demo-exp-sample`, `demo-exp-desc`, `demo-reset`, `#s-demo`), `ai-registry`, `export-json`, `export-csv`, `trash-link`, `data-mode`, `sign-out`(서버 연결 시), `account-local-only`(서버 미연결 시) | — | settings, experience |
+| `/settings` | 설정 | 사이드바 `설정`, 빠른 설정 `전체 설정 열기` | 전체 메뉴 `설정`, 빠른 설정 | `settings-page`, `screen-settings`, `demo-experience-section`(`demo-exp-basic`, `demo-exp-sample`, `demo-exp-desc`, `demo-reset`, `#s-demo`), `ai-registry`, `export-json`, `export-csv`, `last-backup`(DEMO), `import-json`·`import-file`(DEMO: 백업 파일로 복원), `import-preview`(`import-summary`, `import-skipped`, `import-apply`, `import-cancel`), `import-error`, `trash-link`, `data-mode`, `sign-out`(서버 연결 시), `account-local-only`(서버 미연결 시) | — | settings, experience, backup |
 | `/settings/trash` | 휴지통 | 설정 > 데이터 | 같음 | `trash-page`, `trash-item`, `trash-restore`, `trash-purge` | — | tasks |
 | `/manifest.webmanifest` | PWA 매니페스트 | — | — | — | — | — |
 | `/sw.js` | 서비스 워커 (운영 빌드, 미리보기 프레임 밖) | — | — | — | — | — |
@@ -36,7 +36,8 @@ AppShell 구성: 상단 시계, 사이드바 또는 하단 메뉴, 전체 메뉴
 
 - `/login`은 항상 공개된다.
 - DEMO 쿠키가 있고 `NEXT_PUBLIC_ENABLE_DEMO`가 false가 아니면 통과한다. 이때 데이터는 localStorage만 쓴다.
-- Supabase가 설정되지 않았으면 `/login`으로 보낸다(설정 안내 화면).
+- Supabase가 설정되지 않았고 DEMO가 허용되면 DEMO 쿠키를 심고 그대로 통과한다. `/login`은 홈으로 보낸다(D36).
+- Supabase가 설정되지 않았고 DEMO도 꺼져 있으면 `/login`으로 보낸다(설정 안내 화면).
 - 로그인하지 않았으면 `/login?next=<경로>`로 보낸다.
 - `ALLOWED_EMAILS`가 비어 있으면 `/login?error=allowlist`로 보낸다(fail-closed).
 - 허용 목록에 없는 이메일은 로그아웃시킨 뒤 `/login?error=forbidden`으로 보낸다.

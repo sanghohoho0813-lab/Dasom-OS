@@ -25,8 +25,13 @@ export interface Repository {
   saveProfile(profile: Profile): Promise<Profile>;
   /** DEMO 전용: 지금 체험만 처음 상태로(직전 기록은 백업). LIVE에는 없음 */
   reset?(): Promise<string | null | void>;
-  /** DEMO 전용: 직전 초기화 되돌리기 */
+  /** DEMO 전용: 직전 초기화·가져오기 되돌리기 */
   restoreReset?(token?: string | null): Promise<boolean>;
+  /**
+   * DEMO 전용: 지금 체험의 기록을 통째로 바꾼다(백업 파일 가져오기). 직전 기록은 초기화와 같은 자리에 백업한다.
+   * @returns 되돌리기에 쓸 표(token). 바꾼 것이 없는 처음 상태였으면 null(잃을 기록이 없음)
+   */
+  replaceAll?(next: DataSnapshot): Promise<string | null>;
 }
 
 export class ConflictError extends Error {

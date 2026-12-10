@@ -26,6 +26,24 @@ export const demoBackupAtKey = (exp: DemoExperience) => `dasom:demo:v2:${exp}:ba
 /** 처음 상태 그대로(사용자가 아직 아무것도 바꾸지 않음)인지. 이때 초기화하면 기존 백업을 덮어쓰지 않는다 */
 export const demoPristineKey = (exp: DemoExperience) => `dasom:demo:v2:${exp}:pristine`;
 
+/** 이 브라우저에서 이 체험의 전체 백업 파일을 마지막으로 내려받은 시각(ISO). 데이터가 아니라 안내용 기록 */
+export const demoLastBackupKey = (exp: DemoExperience) => `dasom:demo:v2:${exp}:last-backup`;
+export function readDemoLastBackup(exp: DemoExperience): string | null {
+  try {
+    const v = localStorage.getItem(demoLastBackupKey(exp));
+    return v && !Number.isNaN(Date.parse(v)) ? v : null;
+  } catch {
+    return null;
+  }
+}
+export function markDemoBackup(exp: DemoExperience, at: Date = new Date()) {
+  try {
+    localStorage.setItem(demoLastBackupKey(exp), at.toISOString());
+  } catch {
+    /* 안내용 기록이라 실패해도 데이터에는 영향 없음 */
+  }
+}
+
 export const isExperience = (v: unknown): v is DemoExperience => v === 'basic' || v === 'sample';
 
 /** 현재 체험. 처음이면 기본 체험(단, 예전 체험 기록이 있으면 그 기록이 보이도록 예시 데이터 체험) */
@@ -264,6 +282,47 @@ export function createDemoRepo(opts: { experience?: DemoExperience; preset?: rea
       }
       write(buildSeed(experience, preset), 'seed');
       return parse(localStorage.getItem(demoBackupKey(experience))) ? localStorage.getItem(demoBackupAtKey(experience)) : null;
+    },
+    /**
+     * 백업 파일 가져오기: 지금 체험의 기록을 통째로 바꾼다.
+     * - 사용자가 바꾼 기록이 있으면 초기화와 같은 자리에 백업하고 되돌리기 표를 돌려준다.
+     * - 처음 상태 그대로면(잃을 기록 없음) 기존 백업을 건드리지 않고 null.
+     * - 저장 공간이 모자라 백업이나 저장이 실패하면 아무것도 바꾸지 않은 상태로 되돌리고 오류를 낸다.
+     */
+    async replaceAll(next: DataSnapshot) {
+      const cur = localStorage.getItem(key);
+      const pristine = localStorage.getItem(demoPristineKey(experience)) === '1';
+      const backup = !!cur && !pristine && !!parse(cur);
+      const prevB = localStorage.getItem(demoBackupKey(experience));
+      const prevAt = localStorage.getItem(demoBackupAtKey(experience));
+      const putBack = () => {
+        try {
+          if (prevB === null) localStorage.removeItem(demoBackupKey(experience));
+          else localStorage.setItem(demoBackupKey(experience), prevB);
+          if (prevAt === null) localStorage.removeItem(demoBackupAtKey(experience));
+          else localStorage.setItem(demoBackupAtKey(experience), prevAt);
+        } catch {
+          /* 원래 값으로 되돌리는 쓰기는 크기가 같거나 작아 실패하지 않는다 */
+        }
+      };
+      let token: string | null = null;
+      if (backup) {
+        token = `${experience}:${Date.now()}`;
+        try {
+          localStorage.setItem(demoBackupKey(experience), cur!);
+          localStorage.setItem(demoBackupAtKey(experience), token);
+        } catch (e) {
+          putBack();
+          throw new RepoError('브라우저 저장 공간이 모자라 지금 기록을 백업하지 못했어요. 그래서 가져오지 않았어요.', e);
+        }
+      }
+      try {
+        write(next);
+      } catch (e) {
+        if (backup) putBack();
+        throw e;
+      }
+      return token;
     },
     /** token이 지금 백업과 같을 때만 복구한다(다른 체험·오래된 백업으로 덮어쓰지 않게) */
     async restoreReset(token?: string | null) {

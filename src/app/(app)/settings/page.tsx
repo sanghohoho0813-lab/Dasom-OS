@@ -9,7 +9,9 @@ import { setDemoCookie } from '@/lib/boot';
 import { relativeTime, todayKst } from '@/lib/dates';
 import { alive, STATUS_LABEL } from '@/lib/domain';
 import { useData, resetDemo, snapshotForExport, switchDemoExperience, undoDemoReset } from '@/lib/store';
-import { writeExperience } from '@/lib/repo/demo';
+import { markDemoBackup, readDemoLastBackup, writeExperience } from '@/lib/repo/demo';
+import { buildBackup } from '@/lib/backup';
+import { BackupRestore } from '@/components/BackupRestore';
 import type { DemoExperience } from '@/lib/repo/demoSeed';
 import { getSupabase } from '@/lib/supabase/client';
 import { isSupabaseConfigured, shouldAutoDemo } from '@/lib/supabase/env';
@@ -98,6 +100,16 @@ function DemoExperienceSection() {
 }
 
 
+/** 이 브라우저에서 이 체험의 전체 백업을 마지막으로 내려받은 때 (안내용) */
+function LastBackupLine({ exp }: { exp: DemoExperience }) {
+  const at = readDemoLastBackup(exp);
+  return (
+    <p className="px-1 text-[0.9375rem] text-ink-2" data-testid="last-backup">
+      {at ? `마지막 백업 ${relativeTime(at)} · 이 브라우저에서 내려받은 기준` : '아직 이 브라우저에서 백업 파일을 내려받은 적 없어요.'}
+    </p>
+  );
+}
+
 function Section({ id, title, icon: Icon, children, desc }: { id: string; title: string; icon: typeof UserRound; children: React.ReactNode; desc?: string }) {
   return (
     <section aria-labelledby={id} className="scroll-mt-24">
@@ -137,12 +149,18 @@ export default function SettingsPage() {
   const experience = useData((s) => s.experience);
   const profileName = useData((s) => s.profile.display_name);
   const lastSyncedAt = useData((s) => s.lastSyncedAt);
+  const [, setBackupTick] = useState(0); // 백업을 내려받으면 '마지막 백업' 줄을 다시 그린다
   const businesses = useData((s) => s.businesses);
   const [name, setName] = useState(profileName ?? '');
 
   const exportJson = () => {
-    const snap = snapshotForExport();
-    download(`dasom-os-backup-${snap.mode}-${todayKst()}.json`, JSON.stringify({ app: 'DASOM OS', version: APP_VERSION, exported_at: new Date().toISOString(), ...snap }, null, 2), 'application/json');
+    const { mode: m, ...snap } = snapshotForExport();
+    const exp = m === 'demo' ? (experience ?? 'basic') : null;
+    download(`dasom-os-backup-${m}-${todayKst()}.json`, buildBackup(snap, { mode: m, experience: exp, appVersion: APP_VERSION }), 'application/json');
+    if (exp) {
+      markDemoBackup(exp);
+      setBackupTick((n) => n + 1);
+    }
     toast('백업 파일을 내려받았어요.');
   };
 
@@ -259,6 +277,12 @@ export default function SettingsPage() {
               업무 목록 (CSV)
             </Button>
           </div>
+          {mode === 'demo' && (
+            <>
+              <LastBackupLine exp={experience ?? 'basic'} />
+              <BackupRestore experienceLabel={EXP_LABEL[experience ?? 'basic']} />
+            </>
+          )}
           <Link href="/settings/trash" className="press flex min-h-14 items-center gap-3 rounded-2xl px-1 hover:bg-surface-2" data-testid="trash-link">
             <Trash2 size={20} className="text-ink-2" aria-hidden="true" />
             <span className="flex-1 text-[1rem] font-semibold text-ink">휴지통 · 삭제한 항목 복구</span>
@@ -286,8 +310,9 @@ export default function SettingsPage() {
         {shouldAutoDemo() ? (
           // 서버 미연결: 로그인할 곳이 없으므로 '데모 종료' 대신 현재 저장 위치를 그대로 알린다
           <p className="text-[0.9375rem] leading-relaxed text-ink-2" data-testid="account-local-only">
-            아직 서버(Supabase)가 연결되지 않아 기록은 <span className="font-semibold text-ink">이 브라우저에만</span> 저장돼요. 서버를 연결하면
-            로그인해서 여러 기기에서 같은 기록을 쓸 수 있어요.
+            아직 서버(Supabase)가 연결되지 않아 기록은 <span className="font-semibold text-ink">이 브라우저에만</span> 저장돼요. 브라우저 기록을
+            지우거나 오래 열지 않으면 브라우저가 지울 수 있으니, 가끔 데이터의 &lsquo;전체 백업&rsquo;을 내려받아 두세요. 서버를 연결하면 로그인해서 여러
+            기기에서 같은 기록을 쓸 수 있어요.
           </p>
         ) : (
           <Button variant="outline" icon={LogOut} block onClick={() => void signOut()} data-testid="sign-out">

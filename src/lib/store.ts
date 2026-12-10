@@ -280,6 +280,29 @@ export async function resetDemo(): Promise<DemoResetTicket | null> {
   return { experience: r.experience ?? 'basic', token };
 }
 
+/**
+ * 백업 파일 가져오기(DEMO 전용): 지금 체험의 기록을 파일 내용으로 바꾼다.
+ * 화면 설정은 그대로 두고, 표시 이름만 파일 값이 있으면 쓴다. 되돌리기는 초기화와 같은 영수증으로.
+ * LIVE(서버)에는 가져오지 않는다(DEMO·예시 기록이 실제 운영 데이터와 섞이지 않게, D39).
+ */
+export async function importDemoBackup(tables: Omit<DataSnapshot, 'profile'>, displayName: string | null): Promise<DemoResetTicket | null> {
+  const r = getRepo();
+  if (r.mode !== 'demo' || !r.replaceAll) return null;
+  await Promise.all([...queues.values()].map((p) => p.catch(() => undefined)));
+  const profile = useData.getState().profile;
+  try {
+    const token = (await r.replaceAll({ ...tables, profile: { ...profile, display_name: displayName || profile.display_name } })) ?? null;
+    // 열려 있던 편집기가 바뀌기 전 항목을 가리킨 채 저장하지 않도록 닫는다
+    useUI.setState({ task: { open: false }, event: { open: false }, note: { open: false }, business: { open: false }, ai: { open: false } });
+    await refreshData();
+    notifyChanged();
+    return { experience: r.experience ?? 'basic', token };
+  } catch (e) {
+    failToast(e);
+    return null;
+  }
+}
+
 /** 직전 초기화 되돌리기. 체험이 바뀌었거나 백업이 바뀌었으면 하지 않는다(엉뚱한 기록으로 덮어쓰기 방지) */
 export async function undoDemoReset(ticket: DemoResetTicket): Promise<boolean> {
   const r = getRepo();

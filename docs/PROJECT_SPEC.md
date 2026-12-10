@@ -48,7 +48,7 @@
 - 구분 필터, 검색, 고정, 업무로 전환.
 
 **설정**
-- 이름, 체험 데이터(DEMO만: 기본 체험/예시 데이터 전환, 처음 상태로 + 되돌리기), 화면(테마·글자·보기·기기·움직임), AI 기능 목록, 데이터(내보내기·휴지통), 설치 안내, 계정, 버전.
+- 이름, 체험 데이터(DEMO만: 기본 체험/예시 데이터 전환, 처음 상태로 + 되돌리기), 화면(테마·글자·보기·기기·움직임), AI 기능 목록, 데이터(내보내기·휴지통, DEMO만: 마지막 백업 시각·백업 파일로 복원 + 되돌리기), 설치 안내, 계정, 버전.
 
 ## 2. 업무 규칙
 
@@ -102,7 +102,7 @@
 
 | 모드 | 진입 | 저장소 | 비고 |
 |---|---|---|---|
-| DEMO | 로그인 화면 `가상 데이터로 둘러보기` (쿠키 `dasom_mode=demo`) | localStorage `dasom:demo:v2:basic` / `dasom:demo:v2:sample`, 선택은 `dasom:demo:experience` | 헤더에 `DEMO · 기본 체험` / `DEMO · 예시 데이터` 배지. 예전 `dasom:demo:v1`은 읽기만 함(D28). 초기화 백업 `dasom:demo:v2:<체험>:backup` |
+| DEMO | 로그인 화면 `가상 데이터로 둘러보기` (쿠키 `dasom_mode=demo`) | localStorage `dasom:demo:v2:basic` / `dasom:demo:v2:sample`, 선택은 `dasom:demo:experience` | 헤더에 `DEMO · 기본 체험` / `DEMO · 예시 데이터` 배지. 예전 `dasom:demo:v1`은 읽기만 함(D28). 초기화·가져오기 백업 `dasom:demo:v2:<체험>:backup`(체험마다 1개), 마지막으로 내려받은 시각 `dasom:demo:v2:<체험>:last-backup` |
 | LIVE | 허용 계정 로그인 | Supabase | 헤더에 `실제 운영` 배지. 탭 복귀, 온라인 복귀, 60초마다 새로고침 |
 
 화면 설정은 모드별로 따로 저장한다(`dasom:prefs:<mode>`).
