@@ -12,7 +12,7 @@ import { useToday } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
 import type { CalEvent, Note, Task } from '@/lib/types';
-import { BIZ_COLORS, BizChip } from './biz/visual';
+import { BizChip } from './biz/visual';
 import { cx } from './ui/primitives';
 
 function useBiz(id: string | null) {
@@ -154,8 +154,8 @@ export function TaskList({ tasks, showBiz = true, large }: { tasks: Task[]; show
 
 export function EventRow({ ev, date, showDate, showBiz = true }: { ev: CalEvent; date: string; showDate?: boolean; showBiz?: boolean }) {
   const today = useToday();
+  // 사업체 색은 아래 BizChip의 점으로만 표시 (세로 막대는 한쪽 강조 테두리처럼 보여 쓰지 않음, D19)
   const biz = useBiz(ev.business_id);
-  const c = biz ? (BIZ_COLORS[biz.color] ?? BIZ_COLORS.violet) : BIZ_COLORS.slate;
   return (
     <button
       type="button"
@@ -170,7 +170,6 @@ export function EventRow({ ev, date, showDate, showBiz = true }: { ev: CalEvent;
         </span>
       </span>
       <span className="row-line-target flex min-w-0 flex-1 gap-3 py-3.5 pr-4 sm:pr-5">
-        <span className="mt-0.5 w-[3px] shrink-0 self-stretch rounded-full" style={{ background: c.fg }} aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className="block break-any text-[1rem] font-semibold text-ink">{ev.title}</span>
           <span className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[0.875rem] text-ink-3">

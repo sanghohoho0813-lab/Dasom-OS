@@ -6,13 +6,13 @@ AppShell 구성: 상단 시계, 사이드바 또는 하단 메뉴, 전체 메뉴
 | 경로 | 화면 | PC 진입 | 모바일 진입 | 주요 testid | 주소 조건 | E2E |
 |---|---|---|---|---|---|---|
 | `/login` | 로그인 / 서버 미설정 안내 / DEMO 진입 | 직접 접속, 미인증 시 이동 | 같음 | `login-page`, `login-not-configured`, `demo-enter` | `?next=`(같은 사이트 경로만), `?error=forbidden\|allowlist\|expired` | shell |
-| `/` | 홈 | 사이드바 `홈`, 로고 | 하단 `홈`, 전체 메뉴, 로고 | `home`, `overdue-section`, `home-summary`, `quick-add`, `priority-section`, `waiting-check-section`, `week-section`, `ai-card`, `biz-section` | — | tasks, device-ai, settings |
+| `/` | 홈 | 사이드바 `홈`, 로고 | 하단 `홈`, 전체 메뉴, 로고 | `home`, `sample-banner`, `v1-notice`, `onboarding`(LIVE·사업체 0곳), `home-summary`(`stat-today/-waiting/-week`), `overdue-section`, `priority-section`, `today-empty`, `quick-add`, `ai-briefing-open`, `ai-card`(결과 있을 때만), `priority-more`, `waiting-section`(있을 때만), `week-section`/`week-empty`, `biz-section`, `home-biz-row`, `home-biz-ax` | — | tasks, device-ai, settings, experience |
 | `/tasks` | 업무 | 사이드바 `업무` | 하단 `업무` | `tasks-page`, `task-search`, `status-chips`, `biz-chips`, `group-*`, `done-history`, `ai-priority-open` | `?status=`, `?filter=today\|overdue`, `?biz=<id>\|personal\|common`, `?q=` | tasks |
 | `/calendar` | 일정 | 사이드바 `일정` | 하단 `일정` | `calendar-page`, `month-grid`, `week-strip`, `day-*`, `day-panel`, `fab-event` | `?date=YYYY-MM-DD`, `?view=week` | features |
-| `/businesses` | 사업체 목록 | 사이드바 `사업체` | 하단 `사업체` | `businesses-page`, `biz-filter`, `biz-reorder`, `biz-row`, `biz-add`, `personal-row` | — | features |
-| `/businesses/[id]` | 사업체 상세 | 사이드바 `사업체 바로가기`, 홈 사업체 현황 | 전체 메뉴 `사업체 바로가기`, 홈 | `business-detail`, `biz-edit`, `ax-link`, `biz-tab-*`, `milestones`, `links`, `contacts`, `basic-info` | `?tab=overview\|tasks\|events\|notes` | features |
+| `/businesses` | 사업체 목록 | 사이드바 `사업체` | 하단 `사업체` | `businesses-page`, `biz-filter`, `biz-reorder`, `biz-row`, `biz-ax`(AX 주소 있을 때), `biz-add`, `personal-row` | — | features, experience |
+| `/businesses/[id]` | 사업체 상세 | 사이드바 `사업체 바로가기`, 홈 사업체 현황 | 전체 메뉴 `사업체 바로가기`, 홈 | `business-detail`, `biz-edit`, `ax-link`, `newcorp-summary`(`newcorp-progress`, `newcorp-current`, `startbiz-link`), `biz-next-add`, `biz-tab-*`, `milestones`, `links`, `contacts`, `basic-info` | `?tab=overview\|tasks\|events\|notes` | features, experience |
 | `/notes` | 메모 | 사이드바 `메모` | 전체 메뉴 `메모` | `notes-page`, `note-quick`, `note-list`, `fab-note` | — | features |
-| `/settings` | 설정 | 사이드바 `설정`, 빠른 설정 `전체 설정 열기` | 전체 메뉴 `설정`, 빠른 설정 | `settings-page`, `screen-settings`, `ai-registry`, `export-json`, `export-csv`, `trash-link`, `demo-reset`, `sign-out` | — | settings |
+| `/settings` | 설정 | 사이드바 `설정`, 빠른 설정 `전체 설정 열기` | 전체 메뉴 `설정`, 빠른 설정 | `settings-page`, `screen-settings`, `demo-experience-section`(`demo-exp-basic`, `demo-exp-sample`, `demo-exp-desc`, `demo-reset`, `#s-demo`), `ai-registry`, `export-json`, `export-csv`, `trash-link`, `data-mode`, `sign-out` | — | settings, experience |
 | `/settings/trash` | 휴지통 | 설정 > 데이터 | 같음 | `trash-page`, `trash-item`, `trash-restore`, `trash-purge` | — | tasks |
 | `/manifest.webmanifest` | PWA 매니페스트 | — | — | — | — | — |
 | `/sw.js` | 서비스 워커 (운영 빌드, 미리보기 프레임 밖) | — | — | — | — | — |
@@ -21,11 +21,11 @@ AppShell 구성: 상단 시계, 사이드바 또는 하단 메뉴, 전체 메뉴
 
 | 오버레이 | 여는 곳 | testid |
 |---|---|---|
-| 업무 편집 | FAB, 헤더 `업무 추가`, 업무 행, 빠른 추가 `자세히`, AI 항목 | `task-editor` |
+| 업무 편집 | FAB, 헤더 `업무 추가`, 업무 행, 빠른 추가 `자세히`, AI 항목 | `task-editor`(`task-title`, `owner-picker`, `task-due`, `task-priority`, `task-more`, `task-save`) |
 | 일정 편집 | 일정 FAB / `일정 추가`, 일정 행 | `event-editor` |
 | 메모 편집 | 메모 행 | `note-editor` |
 | 사업체 편집 | `추가`, 상세 `수정` | `business-editor` |
-| AI 결과 | 홈 AI 카드, 업무 `AI 우선순위` | `ai-panel` |
+| AI 정리 (탭 3개: 브리핑·우선순위·회신 점검) | 홈 `AI 브리핑`, 홈 AI 한 줄, 업무 `AI 우선순위` | `ai-panel`, `ai-tabs`, `ai-tab-briefing/-priority/-followup` |
 | 전체 메뉴 (왼쪽) | 햄버거, 하단 `전체` | `nav-drawer` |
 | 빠른 설정 | 헤더 톱니 | `settings-sheet` |
 | 기기 미리보기 | 헤더 `기기 보기`, 설정의 기기 보기 | `preview-stage`, `preview-toolbar`, `preview-exit` |

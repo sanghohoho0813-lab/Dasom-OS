@@ -19,10 +19,15 @@
 | 일정 등록·수정·삭제·반복 | 달력, `일정 추가` | 달력, FAB | PASS | features |
 | 사업체 추가·수정·보관·순서·단계·링크 | 목록·상세 | 같음 | PASS | features |
 | 메모 작성·업무로 전환 | 메모 화면 | 같음(전체 메뉴에서 진입) | PASS | features |
-| AI 3종 | 홈 카드, 업무 버튼 | 같음 | PASS | device-ai |
+| AI 3종 | 홈 `AI 브리핑`(탭 3개), 업무 `AI 우선순위` | 같음 | PASS | device-ai |
 | 설정 전체 항목 | 설정 화면, 빠른 설정 | 같음 | PASS | settings `설정 동등성` |
 | 테마 8종, 글자 크기, 보기 방식 | 같음 | 같음 | PASS | settings |
-| 내보내기 JSON·CSV, 휴지통, DEMO 초기화 | 설정 | 설정 | PASS | settings, tasks |
+| 내보내기 JSON·CSV, 휴지통 | 설정 | 설정 | PASS | settings, tasks |
+| DEMO 체험 전환(기본/예시)·초기화·되돌리기 | 설정 `체험 데이터` | 같음 | PASS | experience (4개 프로젝트) |
+| 사업체 AX 바로가기(새 창) | 홈 `내 사업체`, 사업체 목록, 상세 | 같음 | PASS | experience |
+| 신설법인 요약(지금 단계·법인설립시스템) | 사업체 상세 | 같음 | PASS | features |
+| 업무 시트에서 사업체·날짜·중요 바로 선택 | 대화상자 | 바텀시트 | PASS | experience |
+| LIVE 첫 등록(사업체 5곳) | 홈 | 홈 | NOT RUN (Supabase 없음) | 등록 계획은 단위 테스트 |
 | 로그아웃 | 설정 > 계정 | 같음 | PASS (DEMO) / NOT RUN (LIVE) | — |
 
 모바일에만 없는 PC 기능: **없음**.
