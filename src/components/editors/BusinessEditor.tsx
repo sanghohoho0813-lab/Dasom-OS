@@ -17,6 +17,7 @@ import { BIZ_COLORS, BIZ_ICONS, BIZ_ICON_LABEL } from '../biz/visual';
 import { Overlay } from '../ui/Overlay';
 import { Button, cx, TextArea, TextInput } from '../ui/primitives';
 import { ChoiceRow, Label } from './controls';
+import { useEditBase } from './useEditBase';
 
 const KIND_OPTIONS: { value: BusinessKind; label: string }[] = [
   { value: 'existing', label: '기존 사업체' },
@@ -51,6 +52,7 @@ function BusinessForm({ biz, kindPreset, onDone, onDeleted }: { biz?: Business; 
   const [showInfo, setShowInfo] = useState(() => !!biz && Object.values(biz.info ?? {}).some(Boolean));
   const [saving, setSaving] = useState(false);
   const statusTouched = useRef(editing);
+  const guard = useEditBase('businesses', biz);
 
   const save = async () => {
     if (saving || !name.trim()) return;
@@ -60,9 +62,15 @@ function BusinessForm({ biz, kindPreset, onDone, onDeleted }: { biz?: Business; 
       const s = String(v ?? '').trim().slice(0, k === 'memo' ? 2000 : 120);
       if (s) cleanInfo[k as keyof BusinessInfo] = s;
     }
-    const payload = { name, short_name: shortName, kind, status, icon, color, external_ax_url: axUrl.trim() || null, info: cleanInfo };
+    const payload = { name, short_name: shortName.trim() || null, kind, status, icon, color, external_ax_url: axUrl.trim() || null, info: cleanInfo };
     if (editing) {
-      const ok = await updateBusiness(biz!.id, payload);
+      const g = guard(payload);
+      if (g.kind !== 'save') {
+        setSaving(false);
+        if (g.kind === 'unchanged') onDone();
+        return;
+      }
+      const ok = await updateBusiness(biz!.id, g.patch);
       setSaving(false);
       if (ok) onDone();
     } else {
@@ -316,7 +324,8 @@ export function BusinessEditor() {
             ui.closeBusiness();
           }}
           onDeleted={() => {
-            after.current = () => router.push('/businesses');
+            // 삭제한 상세 화면으로 뒤로가기 되지 않도록 기록을 바꾼다
+            after.current = () => router.replace('/businesses');
             ui.closeBusiness();
           }}
         />

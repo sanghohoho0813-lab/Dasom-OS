@@ -21,10 +21,12 @@ npm run dev
 2. **회원가입을 막는다**: Authentication > Providers > Email에서 `Allow new users to sign up`을 끈다.
 3. 사용자를 만든다: Authentication > Users > `Add user`.
    - 실장님 이메일과 비밀번호를 입력하고 `Auto Confirm`을 켠다.
+   - DB는 **이메일 인증이 끝난 계정만** 허용한다(`is_allowed`). 인증 전 계정은 로그인해도 데이터에 접근할 수 없다.
 4. SQL Editor에서 마이그레이션을 **순서대로** 실행한다.
    1. `supabase/migrations/20261210000001_base_schema.sql`
    2. `supabase/migrations/20261210000002_indexes.sql`
    3. `supabase/migrations/20261210000003_rls.sql`
+   4. `supabase/migrations/20261210000004_hardening.sql`
 5. 허용 계정을 등록한다.
    - `supabase/allowlist.example.sql`을 참고해 이메일을 소문자로 넣는다.
    - 이메일이 들어간 SQL 파일은 저장소에 커밋하지 않는다.

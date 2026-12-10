@@ -1,5 +1,13 @@
 /* DASOM OS 서비스 워커 — 앱 화면(정적 파일)만 캐시. 데이터(API·Supabase) 응답은 절대 캐시하지 않는다. */
 const CACHE = 'dasom-static-v1';
+// 배포가 바뀌면 옛 해시 파일이 쌓이므로 개수를 제한한다(오래된 것부터 삭제)
+const MAX_ENTRIES = 250;
+
+async function trim(cache) {
+  const keys = await cache.keys();
+  const extra = keys.length - MAX_ENTRIES;
+  for (let i = 0; i < extra; i++) await cache.delete(keys[i]);
+}
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => {
@@ -20,7 +28,10 @@ self.addEventListener('fetch', (event) => {
         const hit = await cache.match(req);
         if (hit) return hit;
         const res = await fetch(req);
-        if (res.ok) cache.put(req, res.clone());
+        if (res.ok) {
+          await cache.put(req, res.clone());
+          event.waitUntil(trim(cache));
+        }
         return res;
       }),
     );

@@ -9,6 +9,7 @@ import type { Note } from '@/lib/types';
 import { Overlay } from '../ui/Overlay';
 import { Button, Switch, TextArea } from '../ui/primitives';
 import { OwnerPicker, type Owner } from './controls';
+import { useEditBase } from './useEditBase';
 
 function NoteForm({ note, preset, onDone, onConverted }: { note?: Note; preset?: Partial<Note>; onDone: () => void; onConverted: (taskId: string) => void }) {
   const src = note ?? preset;
@@ -16,12 +17,25 @@ function NoteForm({ note, preset, onDone, onConverted }: { note?: Note; preset?:
   const [owner, setOwner] = useState<Owner>({ business_id: src?.business_id ?? null, scope: src?.business_id ? null : (src?.scope ?? 'personal') });
   const [pinned, setPinned] = useState(src?.pinned ?? false);
   const [saving, setSaving] = useState(false);
+  const guard = useEditBase('notes', note);
   const converted = useData((s) => (note?.converted_task_id ? s.tasks.find((t) => t.id === note.converted_task_id && !t.deleted_at) : undefined));
 
   const save = async () => {
     if (saving || !body.trim()) return;
     setSaving(true);
-    const ok = note ? await updateNote(note.id, { body, pinned, ...owner }) : !!(await addNote({ body, pinned, ...owner }));
+    if (note) {
+      const g = guard({ body, pinned, ...owner });
+      if (g.kind !== 'save') {
+        setSaving(false);
+        if (g.kind === 'unchanged') onDone();
+        return;
+      }
+      const ok = await updateNote(note.id, g.patch);
+      setSaving(false);
+      if (ok) onDone();
+      return;
+    }
+    const ok = !!(await addNote({ body, pinned, ...owner }));
     setSaving(false);
     if (ok) onDone();
   };

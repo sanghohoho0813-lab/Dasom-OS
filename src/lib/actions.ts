@@ -3,7 +3,7 @@
  * 업무 명령 — 화면은 이 함수들만 호출한다.
  * 상태 전이 규칙(완료 시각, 회신 대기 시각, 반복 다음 회차)이 여기 한 곳에 있다.
  */
-import { formatShortDate, todayKst } from './dates';
+import { anchorRecurrence, formatShortDate, todayKst } from './dates';
 import {
   LIMITS,
   NEW_CORP_STEPS,
@@ -86,7 +86,20 @@ export async function updateTask(id: Id, patch: Partial<Task>): Promise<boolean>
   return patchRow('tasks', id, clean);
 }
 
+/** 같은 업무를 동시에 두 번 완료 처리하지 않도록(연타·느린 네트워크) 진행 중인 id */
+const completing = new Set<Id>();
+
 export async function completeTask(id: Id, extra: Partial<Task> = {}): Promise<boolean> {
+  if (completing.has(id)) return false;
+  completing.add(id);
+  try {
+    return await completeTaskOnce(id, extra);
+  } finally {
+    completing.delete(id);
+  }
+}
+
+async function completeTaskOnce(id: Id, extra: Partial<Task>): Promise<boolean> {
   const t = state().tasks.find((x) => x.id === id);
   if (!t || t.status === 'done') return false;
   const merged = { ...t, ...extra };
@@ -102,7 +115,7 @@ export async function completeTask(id: Id, extra: Partial<Task> = {}): Promise<b
         priority: merged.priority,
         due_on: nextDue,
         due_time: merged.due_time,
-        recurrence: merged.recurrence,
+        recurrence: anchorRecurrence(merged.recurrence, merged.due_on),
       });
     }
   }
@@ -283,12 +296,17 @@ export async function addBusiness(input: BusinessInput): Promise<Business | null
     toast('사업체 이름을 입력해 주세요.', { tone: 'error' });
     return null;
   }
+  const axUrl = safeUrl(input.external_ax_url);
+  if (input.external_ax_url && String(input.external_ax_url).trim() && !axUrl) {
+    toast('링크 주소를 확인해 주세요. (http/https 주소만 가능, 아이디·비밀번호 포함 불가)', { tone: 'error' });
+    return null;
+  }
   const maxOrder = Math.max(-1, ...state().businesses.map((b) => b.sort_order));
   const biz = makeBusiness({
     ...input,
     name,
     short_name: cleanText(input.short_name ?? '', 20) || null,
-    external_ax_url: safeUrl(input.external_ax_url),
+    external_ax_url: axUrl,
     sort_order: maxOrder + 1,
   });
   const saved = await createRow('businesses', biz);
@@ -318,7 +336,7 @@ export async function updateBusiness(id: Id, patch: Partial<Business>): Promise<
     const raw = clean.external_ax_url;
     clean.external_ax_url = safeUrl(raw);
     if (raw && !clean.external_ax_url) {
-      toast('링크 주소를 확인해 주세요. (http/https 주소만 가능)', { tone: 'error' });
+      toast('링크 주소를 확인해 주세요. (http/https 주소만 가능, 아이디·비밀번호 포함 불가)', { tone: 'error' });
       return false;
     }
   }
@@ -380,7 +398,7 @@ export async function saveLink(business_id: Id, input: { title: string; url: str
   const url = safeUrl(input.url);
   const title = cleanText(input.title, 60);
   if (!url) {
-    toast('링크 주소를 확인해 주세요. (http/https 주소만 가능)', { tone: 'error' });
+    toast('링크 주소를 확인해 주세요. (http/https 주소만 가능, 아이디·비밀번호 포함 불가)', { tone: 'error' });
     return false;
   }
   if (!title) {

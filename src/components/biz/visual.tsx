@@ -107,6 +107,7 @@ export function BizChip({ biz, scope }: { biz: Business | null | undefined; scop
       style={{ background: c.bg, color: c.fg }}
     >
       <span className="truncate">{biz.short_name || biz.name}</span>
+      {biz.deleted_at && <span className="ml-1 shrink-0 font-medium opacity-80">· 휴지통</span>}
     </span>
   );
 }

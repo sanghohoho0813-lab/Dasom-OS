@@ -66,7 +66,15 @@ function TasksInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [q]);
 
-  const bizList = useMemo(() => sortBusinesses(alive(businesses).filter((b) => b.status !== 'inactive' || b.id === biz)), [businesses, biz]);
+  // 휴지통으로 보낸 사업체라도 남아 있는 열린 업무가 있으면 필터로 찾을 수 있게 둔다
+  const bizList = useMemo(() => {
+    const openBizIds = new Set(tasks.filter((t) => !t.deleted_at && t.status !== 'done' && t.business_id).map((t) => t.business_id));
+    return sortBusinesses(
+      businesses.filter((b) =>
+        b.deleted_at ? b.id === biz || openBizIds.has(b.id) : b.status !== 'inactive' || b.id === biz,
+      ),
+    );
+  }, [businesses, tasks, biz]);
 
   const base = useMemo(() => {
     let list = alive(tasks);
@@ -246,6 +254,7 @@ function TasksInner() {
           {bizList.map((b) => (
             <Chip key={b.id} selected={biz === b.id} onClick={() => setParam({ biz: b.id })} className="min-h-9 px-3 text-[0.875rem]">
               {b.short_name || b.name}
+              {b.deleted_at ? ' (휴지통)' : ''}
             </Chip>
           ))}
           <Chip selected={biz === 'personal'} onClick={() => setParam({ biz: 'personal' })} className="min-h-9 px-3 text-[0.875rem]">

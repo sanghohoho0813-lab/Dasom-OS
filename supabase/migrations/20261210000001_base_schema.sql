@@ -11,11 +11,15 @@ create table if not exists public.allowed_users (
   created_at timestamptz not null default now()
 );
 
+-- 토큰에 담긴 이메일 대신 auth.users의 실제 이메일 + 이메일 인증 완료 여부를 본다
+-- (가입이 열려 있는 설정 실수가 있어도, 아직 등록되지 않은 허용 이메일을 남이 선점해 쓰지 못하게)
 create or replace function public.is_allowed() returns boolean
 language sql stable security definer set search_path = public, pg_temp as $$
   select auth.uid() is not null and exists (
-    select 1 from public.allowed_users a
-    where a.email = lower(coalesce(auth.jwt() ->> 'email', ''))
+    select 1
+    from auth.users u
+    join public.allowed_users a on a.email = lower(u.email)
+    where u.id = auth.uid() and u.email_confirmed_at is not null
   );
 $$;
 

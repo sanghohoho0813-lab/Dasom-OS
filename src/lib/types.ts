@@ -82,6 +82,8 @@ export interface Recurrence {
   interval: number; // 1 이상
   /** weekly일 때 요일(0=일 ~ 6=토). 비어 있으면 기준일의 요일 */
   weekdays?: number[];
+  /** monthly/yearly 기준 일자(1~31). 31일 → 2월 28일 → 3월 31일처럼 짧은 달 뒤에도 원래 일자로 돌아가기 위함 */
+  day?: number;
 }
 
 export interface Task extends BaseRow {

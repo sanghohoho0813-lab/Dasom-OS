@@ -86,6 +86,18 @@ export function refreshData(): Promise<void> {
     try {
       await Promise.all([...queues.values()].map((p) => p.catch(() => undefined)));
       const snap = await repo!.load();
+      // 불러오는 사이 시작된 쓰기(아직 서버 확정 전)는 화면의 낙관적 값을 유지한다
+      const pending = new Set(queues.keys());
+      if (pending.size) {
+        const cur = useData.getState();
+        for (const t of SYNC_TABLES) {
+          const local = (cur[t] as RowByTable[typeof t][]).filter((r) => pending.has(r.id));
+          (snap as unknown as Record<TableName, unknown[]>)[t] = [
+            ...(snap[t] as RowByTable[typeof t][]).filter((r) => !pending.has(r.id)),
+            ...local,
+          ];
+        }
+      }
       useData.setState({ ...snap, status: 'ready', error: null, lastSyncedAt: new Date().toISOString() });
     } catch (e) {
       if (!handleAuth(e)) {
@@ -102,6 +114,8 @@ export function refreshData(): Promise<void> {
 function notifyChanged() {
   channel?.postMessage({ type: 'changed', from: CLIENT_ID, mode: repo?.mode });
 }
+
+const SYNC_TABLES: TableName[] = ['businesses', 'milestones', 'contacts', 'links', 'tasks', 'events', 'notes'];
 
 /* ───────────── 행 단위 쓰기 큐 ───────────── */
 const queues = new Map<string, Promise<unknown>>();

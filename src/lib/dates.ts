@@ -200,7 +200,16 @@ export function normalizeRecurrence(r: Recurrence | null | undefined): Recurrenc
     freq === 'weekly' && Array.isArray(r.weekdays)
       ? Array.from(new Set(r.weekdays.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))).sort()
       : undefined;
-  return { freq, interval, ...(weekdays && weekdays.length ? { weekdays } : {}) };
+  const day =
+    (freq === 'monthly' || freq === 'yearly') && Number.isInteger(r.day) && r.day! >= 1 && r.day! <= 31 ? r.day : undefined;
+  return { freq, interval, ...(weekdays && weekdays.length ? { weekdays } : {}), ...(day ? { day } : {}) };
+}
+
+/** 월/연 반복에 기준 일자를 고정해 둔다(다음 회차가 짧은 달에 밀려도 원래 일자 유지) */
+export function anchorRecurrence(r: Recurrence | null | undefined, due: ISODate | null): Recurrence | null {
+  const n = normalizeRecurrence(r);
+  if (!n || !due || n.day || (n.freq !== 'monthly' && n.freq !== 'yearly')) return n;
+  return { ...n, day: Number(due.slice(8, 10)) };
 }
 
 /**
@@ -228,7 +237,7 @@ export function nextOccurrence(rule: Recurrence, from: ISODate, anchor: ISODate 
     return addDays(from, 7 * r.interval);
   }
   if (r.freq === 'monthly') {
-    const anchorDay = Number(anchor.slice(8, 10));
+    const anchorDay = r.day ?? Number(anchor.slice(8, 10));
     const passedMonths = (() => {
       const a = monthOf(anchor);
       const f = monthOf(from);
@@ -242,7 +251,8 @@ export function nextOccurrence(rule: Recurrence, from: ISODate, anchor: ISODate 
     return addMonths(from, r.interval, anchorDay);
   }
   // yearly
-  const [ay, am, ad] = anchor.split('-').map(Number);
+  const [ay, am, anchorD] = anchor.split('-').map(Number);
+  const ad = r.day ?? anchorD;
   const fy = Number(from.slice(0, 4));
   for (let y = Math.max(ay, fy - 1); y <= fy + 2 + r.interval * 2; y++) {
     if ((y - ay) % r.interval !== 0) continue;

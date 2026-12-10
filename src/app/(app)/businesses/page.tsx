@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Building2, ChevronRight, ExternalLink, Plus, User } from 'lucide-react';
 import { moveBusiness } from '@/lib/actions';
-import { alive, businessProgress, isOpen, nextTaskOf, sortBusinesses } from '@/lib/domain';
+import { alive, businessProgress, isOpen, nextTaskOf, safeUrl, sortBusinesses } from '@/lib/domain';
 import { useToday } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
@@ -109,9 +109,9 @@ export default function BusinessesPage() {
                       </>
                     )}
                   </Link>
-                  {!reorder && b.external_ax_url && (
+                  {!reorder && safeUrl(b.external_ax_url) && (
                     <a
-                      href={b.external_ax_url}
+                      href={safeUrl(b.external_ax_url)!}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="press mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-2 hover:bg-surface-2"

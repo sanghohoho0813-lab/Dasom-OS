@@ -20,6 +20,7 @@ import {
   recurrenceToKey,
   type Owner,
 } from './controls';
+import { useEditBase } from './useEditBase';
 
 type Draft = Pick<CalEvent, 'title' | 'date' | 'all_day' | 'start_time' | 'end_time' | 'location' | 'memo' | 'recurrence' | 'reminder_minutes'> &
   Owner;
@@ -51,13 +52,26 @@ function EventForm({ ev, preset, onDone }: { ev?: CalEvent; preset?: Partial<Cal
   }));
   const [more, setMore] = useState(() => !!ev && !!(ev.location || ev.memo || ev.recurrence || ev.reminder_minutes !== null));
   const [saving, setSaving] = useState(false);
+  const guard = useEditBase('events', ev);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }));
 
   const save = async () => {
     if (saving || !d.title.trim()) return;
     setSaving(true);
     const payload = { ...d, reminder_minutes: d.all_day && d.reminder_minutes !== null && d.reminder_minutes < 1440 ? null : d.reminder_minutes };
-    const ok = ev ? await updateEvent(ev.id, payload) : !!(await addEvent(payload));
+    if (ev) {
+      const g = guard(payload);
+      if (g.kind !== 'save') {
+        setSaving(false);
+        if (g.kind === 'unchanged') onDone();
+        return;
+      }
+      const ok = await updateEvent(ev.id, g.patch);
+      setSaving(false);
+      if (ok) onDone();
+      return;
+    }
+    const ok = !!(await addEvent(payload));
     setSaving(false);
     if (ok) onDone();
   };

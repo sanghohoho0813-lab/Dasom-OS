@@ -28,6 +28,7 @@ import {
   recurrenceToKey,
   type Owner,
 } from './controls';
+import { useEditBase } from './useEditBase';
 
 type Draft = Pick<
   Task,
@@ -70,6 +71,7 @@ function TaskForm({ task, preset, onDone }: { task?: Task; preset?: Partial<Task
   const [saving, setSaving] = useState(false);
   const today = useToday();
   const titleRef = useRef<HTMLInputElement>(null);
+  const guard = useEditBase('tasks', task);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }));
 
   const save = async () => {
@@ -83,7 +85,19 @@ function TaskForm({ task, preset, onDone }: { task?: Task; preset?: Partial<Task
     const payload: Partial<Task> = { ...d };
     if (!payload.due_on) payload.due_time = null;
     if (payload.recurrence && !payload.due_on) payload.due_on = todayKst();
-    const ok = editing ? await updateTask(task!.id, payload) : !!(await addTask({ ...payload, title: d.title }));
+    if (editing) {
+      const g = guard(payload);
+      if (g.kind !== 'save') {
+        setSaving(false);
+        if (g.kind === 'unchanged') onDone();
+        return;
+      }
+      const ok = await updateTask(task!.id, g.patch);
+      setSaving(false);
+      if (ok) onDone();
+      return;
+    }
+    const ok = !!(await addTask({ ...payload, title: d.title }));
     setSaving(false);
     if (ok) onDone();
   };

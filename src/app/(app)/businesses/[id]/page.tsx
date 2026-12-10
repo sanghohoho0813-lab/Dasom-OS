@@ -29,6 +29,7 @@ import {
   groupOpenTasks,
   isOpen,
   nextTaskOf,
+  safeUrl,
   TASK_GROUP_LABEL,
 } from '@/lib/domain';
 import { useToday } from '@/lib/hooks';
@@ -166,7 +167,7 @@ function Links({ biz }: { biz: Business }) {
           {list.map((l) => (
             <li key={l.id} className="flex items-center gap-2">
               <a
-                href={l.url}
+                href={safeUrl(l.url) ?? undefined}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="press flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2"
@@ -420,9 +421,9 @@ function DetailInner() {
         <IconButton icon={Pencil} label="사업체 정보 수정" onClick={() => ui.editBusiness(biz.id)} data-testid="biz-edit" />
       </header>
 
-      {biz.external_ax_url && (
+      {safeUrl(biz.external_ax_url) && (
         <a
-          href={biz.external_ax_url}
+          href={safeUrl(biz.external_ax_url)!}
           target="_blank"
           rel="noopener noreferrer"
           className="press mt-4 flex min-h-14 items-center gap-3 rounded-2xl bg-primary px-4 text-primary-fg shadow-1"
@@ -431,7 +432,7 @@ function DetailInner() {
           <ExternalLink size={20} aria-hidden="true" />
           <span className="min-w-0 flex-1">
             <span className="block text-[1rem] font-bold">기존 AX 시스템 열기</span>
-            <span className="block truncate text-[0.8125rem] opacity-85">{biz.external_ax_url.replace(/^https?:\/\//, '')}</span>
+            <span className="block truncate text-[0.8125rem] opacity-85">{(biz.external_ax_url ?? '').replace(/^https?:\/\//, '')}</span>
           </span>
           <span className="text-[0.8125rem] opacity-85">새 창</span>
         </a>

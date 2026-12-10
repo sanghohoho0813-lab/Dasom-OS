@@ -28,6 +28,7 @@ do $$
 declare
   t text;
   biz_check text;
+  ref_check text;
 begin
   foreach t in array array['businesses', 'milestones', 'contacts', 'links', 'tasks', 'events', 'notes'] loop
     execute format('alter table public.%I enable row level security', t);
@@ -41,6 +42,17 @@ begin
     else
       biz_check := '';
     end if;
+
+    -- 다른 계정의 업무·메모를 참조하지 못하게 (원본 메모, 다음 반복 회차, 전환된 업무)
+    if t = 'tasks' then
+      ref_check := ' and (source_note_id is null or exists (select 1 from public.notes n where n.id = source_note_id and n.owner_id = auth.uid()))'
+                || ' and (spawned_task_id is null or exists (select 1 from public.tasks x where x.id = spawned_task_id and x.owner_id = auth.uid()))';
+    elsif t = 'notes' then
+      ref_check := ' and (converted_task_id is null or exists (select 1 from public.tasks x where x.id = converted_task_id and x.owner_id = auth.uid()))';
+    else
+      ref_check := '';
+    end if;
+    biz_check := biz_check || ref_check;
 
     execute format('drop policy if exists %I on public.%I', t || '_select', t);
     execute format('drop policy if exists %I on public.%I', t || '_insert', t);

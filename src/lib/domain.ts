@@ -311,6 +311,8 @@ export function safeUrl(v: unknown): string | null {
   try {
     const u = new URL(withProto);
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    // 주소에 아이디·비밀번호를 넣어 저장하지 않는다(민감정보 저장 금지)
+    if (u.username || u.password) return null;
     if (!u.hostname.includes('.') && u.hostname !== 'localhost') return null;
     return u.toString().slice(0, LIMITS.url);
   } catch {
@@ -328,4 +330,48 @@ export function noteToTaskTitle(body: string): { title: string; memo: string | n
   const rest = lines.slice(firstIdx + 1).join('\n').trim();
   const memo = first.length > 80 ? body.trim() : rest || null;
   return { title, memo };
+}
+
+/* ───────────── 로그인 후 이동 경로 ───────────── */
+
+/** 로그인 후 돌아갈 경로: 같은 사이트의 앱 경로만 허용(외부 이동·제어문자·역슬래시 차단) */
+export function safeNextPath(next: string | null | undefined): string {
+  if (!next || typeof next !== 'string' || next.length > 512) return '/';
+  if (!next.startsWith('/') || next.startsWith('//')) return '/';
+  // 제어문자·공백·역슬래시는 브라우저가 다른 사이트 주소로 해석할 수 있다
+  if (/[\u0000-\u0020\u007f\\]/.test(next)) return '/';
+  try {
+    const base = 'https://dasom.invalid';
+    const u = new URL(next, base);
+    if (u.origin !== base) return '/';
+    const path = decodeURIComponent(u.pathname);
+    if (path.startsWith('//') || /[\u0000-\u001f\u007f\\]/.test(path)) return '/';
+    if (u.pathname === '/login' || u.pathname.startsWith('/login/')) return '/';
+    return u.pathname + u.search + u.hash;
+  } catch {
+    return '/';
+  }
+}
+
+/* ───────────── 편집 충돌 보호 ───────────── */
+
+function stable(v: unknown): string {
+  if (v === undefined) return 'null';
+  if (v === null || typeof v !== 'object') return JSON.stringify(v);
+  if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
+  const o = v as Record<string, unknown>;
+  return `{${Object.keys(o)
+    .filter((k) => o[k] !== undefined)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${stable(o[k])}`)
+    .join(',')}}`;
+}
+
+/** payload 중 원본과 실제로 다른 필드만 (편집기는 바꾼 칸만 저장한다) */
+export function changedFields<T extends object>(original: T, payload: Partial<T>): Partial<T> {
+  const out: Partial<T> = {};
+  for (const k of Object.keys(payload) as (keyof T)[]) {
+    if (stable(payload[k]) !== stable(original[k])) out[k] = payload[k];
+  }
+  return out;
 }

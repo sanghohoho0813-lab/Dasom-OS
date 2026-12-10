@@ -239,7 +239,7 @@ export function PreviewStage({ view }: { view: Exclude<DeviceView, 'auto'> }) {
           <div
             role="radiogroup"
             aria-label="기기 보기"
-            className="order-3 flex w-full gap-1 rounded-2xl bg-surface-2 p-1 sm:order-2 sm:w-auto"
+            className="order-3 flex w-full max-w-full gap-1 rounded-2xl bg-surface-2 p-1 sm:order-2 sm:w-auto"
           >
             {TOOL_OPTIONS.map((o) => {
               const on = o.value === view;
@@ -252,11 +252,12 @@ export function PreviewStage({ view }: { view: Exclude<DeviceView, 'auto'> }) {
                   data-testid={`preview-opt-${o.value}`}
                   onClick={() => setView(o.value, { fromPreview: true })}
                   className={cx(
-                    'press flex min-h-10 flex-1 items-center justify-center gap-1 rounded-xl px-2.5 text-[0.875rem] font-semibold sm:flex-none',
+                    'press flex min-h-11 min-w-0 flex-1 items-center justify-center gap-1 rounded-xl px-1.5 text-[0.875rem] font-semibold min-[400px]:px-2.5 sm:flex-none',
                     on ? 'bg-surface text-soft-fg shadow-1 ring-1 ring-line' : 'text-ink-2',
                   )}
                 >
-                  <o.icon size={17} aria-hidden="true" />
+                  {/* 좁은 화면(400px 미만)에서는 글자만 표시해 4개 선택지가 한 줄에 들어가게 */}
+                  <o.icon size={17} aria-hidden="true" className="hidden shrink-0 min-[400px]:block" />
                   <span className="whitespace-nowrap">{o.short}</span>
                 </button>
               );

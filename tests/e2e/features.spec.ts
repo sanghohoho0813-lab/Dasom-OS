@@ -60,7 +60,7 @@ test('사업체: 신설법인 추가 → 4단계 + 법인설립시스템 링크,
   await expect(ms.nth(3)).toContainText('운영 준비');
   await expect(page.getByTestId('milestones')).toContainText('실제 등기·사업자등록이 진행되지는 않아요');
   const link = page.getByTestId('link-item').filter({ hasText: '온라인 법인설립시스템' });
-  await expect(link).toHaveAttribute('href', 'https://www.startbiz.go.kr');
+  await expect(link).toHaveAttribute('href', /^https:\/\/www\.startbiz\.go\.kr\/?$/);
   await expect(link).toHaveAttribute('target', '_blank');
   await ms.nth(0).getByTestId('milestone-status').click();
   await expect(ms.nth(0).getByTestId('milestone-status')).toHaveText(/진행 중/);

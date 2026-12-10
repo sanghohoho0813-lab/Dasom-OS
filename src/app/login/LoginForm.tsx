@@ -6,6 +6,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { Eye, LockKeyhole } from 'lucide-react';
+import { safeNextPath } from '@/lib/domain';
 import { setDemoCookie } from '@/lib/boot';
 import { getSupabase } from '@/lib/supabase/client';
 import { isDemoEnabled, isSupabaseConfigured } from '@/lib/supabase/env';
@@ -27,7 +28,7 @@ export function LoginForm() {
   const configured = isSupabaseConfigured();
   const demo = isDemoEnabled();
   const next = sp.get('next');
-  const safeNext = next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/login') ? next : '/';
+  const safeNext = safeNextPath(next);
 
   const submit = async () => {
     if (!email.trim() || !password || busy) return;
