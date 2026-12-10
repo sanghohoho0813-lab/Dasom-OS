@@ -1,0 +1,78 @@
+# SETUP & GO-LIVE — DASOM OS
+
+> 실제 운영 배포와 외부 서비스 생성은 **대표님 승인 후** 진행한다.
+> 아래 단계는 모두 사람이 직접 진행해야 한다(현재 미실행).
+
+## 1. 로컬 실행 (DEMO)
+
+```bash
+npm install
+npm run dev
+```
+
+1. 브라우저에서 http://localhost:3000 을 연다.
+2. `가상 데이터로 둘러보기`를 누른다.
+
+## 2. Supabase 준비 (LIVE)
+
+1. Supabase에서 새 프로젝트를 만든다.
+   - 지역은 Northeast Asia(Seoul)를 권장한다.
+   - 무료 플랜으로 시작할 수 있다. 유료 전환은 별도 승인을 받는다.
+2. **회원가입을 막는다**: Authentication > Providers > Email에서 `Allow new users to sign up`을 끈다.
+3. 사용자를 만든다: Authentication > Users > `Add user`.
+   - 실장님 이메일과 비밀번호를 입력하고 `Auto Confirm`을 켠다.
+4. SQL Editor에서 마이그레이션을 **순서대로** 실행한다.
+   1. `supabase/migrations/20261210000001_base_schema.sql`
+   2. `supabase/migrations/20261210000002_indexes.sql`
+   3. `supabase/migrations/20261210000003_rls.sql`
+5. 허용 계정을 등록한다.
+   - `supabase/allowlist.example.sql`을 참고해 이메일을 소문자로 넣는다.
+   - 이메일이 들어간 SQL 파일은 저장소에 커밋하지 않는다.
+6. Project Settings > API에서 `Project URL`과 `anon public` 키를 확인한다.
+   - `service_role` 키는 앱에 넣지 않는다.
+
+## 3. 환경변수
+
+`.env.local` 파일(커밋 금지) 또는 배포 환경변수에 아래 값을 넣는다.
+
+```
+NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=...
+ALLOWED_EMAILS=실장님이메일@example.com
+NEXT_PUBLIC_ENABLE_DEMO=false   # 운영에서 DEMO 버튼을 숨기려면 false
+```
+
+- `ALLOWED_EMAILS`가 비어 있으면 모든 로그인을 차단한다.
+- DB의 `allowed_users`와 함께 이중으로 막는 구조다.
+
+## 4. 배포 (Vercel 예시, 승인 후)
+
+1. 이 저장소를 Vercel에 연결하고 위 환경변수 4개를 설정한다.
+2. 배포가 끝나면 GO-LIVE 점검(아래 5번)을 진행하고 `docs/QA_REPORT.md`의 Q24에 기록한다.
+   - 기록 항목: 배포 URL, 배포한 commit, 점검 결과.
+3. 저장소를 **비공개(private)로 전환**하는 것을 권장한다.
+   - 지금은 공개 상태다. 코드에는 실제 데이터가 없다.
+
+## 5. GO-LIVE 점검표
+
+- [ ] 허용하지 않은 이메일로 로그인하면 `허용되지 않은 계정` 안내가 나오고 차단된다.
+- [ ] 회원가입 경로가 없다(Supabase 설정 포함).
+- [ ] 실장님 계정 로그인 → 온보딩에서 이름 입력, 실제 사업체 5곳 입력.
+  - 서류로 확인한 정보만 입력한다.
+- [ ] 휴대폰에서 업무를 추가하면 PC에서도 보인다(새로고침 또는 화면 복귀 시).
+- [ ] 두 기기에서 같은 업무를 동시에 수정하면 충돌 안내가 나오고 최신 내용이 다시 불러와진다.
+- [ ] 홈 화면 추가(PWA): iPhone은 Safari 공유 > 홈 화면에 추가, Android는 Chrome 메뉴 > 앱 설치.
+- [ ] 상단 시계, 왼쪽 메뉴, 설정, 기기 보기 전환과 복귀가 배포 URL에서 동작한다.
+- [ ] 설정 > 데이터 내보내기(JSON)로 첫 백업 파일을 저장한다.
+
+## 6. 백업과 복원
+
+- **사용자 백업**: 설정 > 데이터 > `JSON 내보내기`. 모든 업무, 일정, 메모, 사업체를 내려받는다.
+- **DB 백업**: 무료 플랜에는 일일 자동 백업이 없을 수 있으므로 정기적으로 JSON 내보내기를 한다.
+- **가져오기(복원) 기능**은 아직 없다(`docs/BACKLOG.md` B03).
+
+## 7. 개발 검증 환경
+
+- `npm run test:db`
+  - 로컬 PostgreSQL 16에 임시 DB를 만들고 마이그레이션을 두 번 적용한 뒤 RLS 테스트를 실행한다.
+  - Supabase auth는 최소 스텁으로 흉내 낸다. 실제 Supabase 동작 검증은 아니다.

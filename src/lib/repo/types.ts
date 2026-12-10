@@ -1,0 +1,49 @@
+import type { AppMode, DataSnapshot, Id, Profile, RowByTable, TableName } from '../types';
+
+/**
+ * 데이터 저장소 계약.
+ * DEMO(브라우저 격리 저장)와 LIVE(Supabase + RLS)가 같은 계약을 따른다.
+ * 업무 화면·계산·AI는 저장소 종류를 알지 못한다.
+ */
+export interface Repository {
+  mode: AppMode;
+  load(): Promise<DataSnapshot>;
+  /** 같은 id 재전송 시 중복 생성하지 않는다(멱등) */
+  insert<T extends TableName>(table: T, row: RowByTable[T]): Promise<RowByTable[T]>;
+  /** expectedVersion이 서버 값과 다르면 ConflictError */
+  update<T extends TableName>(
+    table: T,
+    id: Id,
+    patch: Partial<RowByTable[T]>,
+    expectedVersion: number,
+  ): Promise<RowByTable[T]>;
+  /** 영구 삭제 (휴지통 비우기 전용) */
+  remove(table: TableName, id: Id): Promise<void>;
+  saveProfile(profile: Profile): Promise<Profile>;
+  /** DEMO 전용: 초기 상태로 되돌리기. LIVE에는 없음 */
+  reset?(): Promise<void>;
+}
+
+export class ConflictError extends Error {
+  constructor() {
+    super('다른 기기에서 먼저 수정된 항목입니다.');
+    this.name = 'ConflictError';
+  }
+}
+
+export class AuthRequiredError extends Error {
+  constructor() {
+    super('로그인이 필요합니다.');
+    this.name = 'AuthRequiredError';
+  }
+}
+
+export class RepoError extends Error {
+  constructor(message: string, readonly cause?: unknown) {
+    super(message);
+    this.name = 'RepoError';
+  }
+}
+
+/** 서버가 관리하는 필드 — 클라이언트가 보내지 않는다 */
+export const SERVER_FIELDS = ['owner_id', 'version', 'created_at', 'updated_at'] as const;

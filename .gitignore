@@ -1,0 +1,18 @@
+node_modules/
+.next/
+out/
+coverage/
+test-results/
+playwright-report/
+*.tsbuildinfo
+next-env.d.ts
+.env
+.env.*
+!.env.example
+.vercel
+.DS_Store
+# 개인·고객 데이터, 원본 기준서(타 고객사 정보 포함)는 커밋 금지
+private/
+*.private.*
+*.local.json
+qa-artifacts/

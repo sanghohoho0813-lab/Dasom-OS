@@ -1,0 +1,331 @@
+/**
+ * 순수 도메인 함수 (SSOT 계산 엔진)
+ * 홈 KPI, 업무 목록, 캘린더, AI 분석이 모두 같은 함수를 사용한다.
+ */
+import {
+  addDays,
+  diffDays,
+  dueInfo,
+  endOfWeek,
+  nextOccurrence,
+  normalizeRecurrence,
+  occurrencesBetween,
+  startOfWeek,
+  todayKst,
+} from './dates';
+import type { Business, CalEvent, ISODate, Milestone, Task, TaskStatus } from './types';
+
+export const WAITING_ALERT_DAYS = 7; // 회신 대기가 이 일수 이상이면 확인 필요
+export const STALE_TASK_DAYS = 14; // 마감 없이 이 일수 이상 변화 없으면 점검 대상
+
+export const STATUS_LABEL: Record<TaskStatus, string> = {
+  todo: '할 일',
+  doing: '진행 중',
+  waiting: '회신 대기',
+  done: '완료',
+};
+
+export const alive = <T extends { deleted_at: string | null }>(rows: T[]): T[] => rows.filter((r) => !r.deleted_at);
+
+export const isOpen = (t: Task) => t.status !== 'done';
+
+/* ───────────── 회신 대기 ───────────── */
+
+export interface WaitingInfo {
+  days: number | null; // 대기 일수 (요청일 또는 대기 전환 시점 기준)
+  needsCheck: boolean;
+  reason: string | null;
+}
+
+export function waitingInfo(t: Task, today: ISODate): WaitingInfo {
+  if (t.status !== 'waiting') return { days: null, needsCheck: false, reason: null };
+  const since = t.requested_on ?? (t.waiting_since ? todayKst(new Date(t.waiting_since)) : null);
+  const days = since ? Math.max(0, diffDays(since, today)) : null;
+  if (t.next_check_on && t.next_check_on <= today) {
+    return {
+      days,
+      needsCheck: true,
+      reason: t.next_check_on === today ? '오늘 확인 예정' : `확인 예정일 ${diffDays(t.next_check_on, today)}일 지남`,
+    };
+  }
+  if (t.expected_reply_on && t.expected_reply_on < today) {
+    return { days, needsCheck: true, reason: `회신 예정일 ${diffDays(t.expected_reply_on, today)}일 지남` };
+  }
+  if (!t.next_check_on && !t.expected_reply_on && days !== null && days >= WAITING_ALERT_DAYS) {
+    return { days, needsCheck: true, reason: `${days}일째 회신 대기` };
+  }
+  return { days, needsCheck: false, reason: null };
+}
+
+/* ───────────── 우선순위 점수 ───────────── */
+
+export interface ScoredTask {
+  task: Task;
+  score: number;
+  reasons: string[];
+}
+
+export function scoreTask(t: Task, today: ISODate): ScoredTask | null {
+  if (!isOpen(t) || t.deleted_at) return null;
+  let score = 0;
+  const reasons: string[] = [];
+
+  if (t.status === 'waiting') {
+    const w = waitingInfo(t, today);
+    if (!w.needsCheck) return null; // 다른 사람 차례인 업무는 우선 업무에서 제외
+    score += 45;
+    reasons.push(`회신 확인 필요 · ${w.reason}`);
+  }
+
+  if (t.due_on) {
+    const diff = diffDays(today, t.due_on);
+    if (diff < 0) {
+      score += 120 + Math.min(-diff, 30) * 2; // 지난 마감은 오늘 마감(중요 포함 최대 105)보다 항상 앞
+      reasons.push(`마감 ${-diff}일 지남`);
+    } else if (diff === 0) {
+      score += 70;
+      reasons.push(t.due_time ? `오늘 ${t.due_time} 마감` : '오늘 마감');
+    } else if (diff === 1) {
+      score += 40;
+      reasons.push('내일 마감');
+    } else if (diff <= 3) {
+      score += 25;
+      reasons.push(`마감 ${diff}일 남음`);
+    } else if (diff <= 7) {
+      score += 10;
+      reasons.push(`이번 주 내 마감 (${diff}일 남음)`);
+    }
+  }
+
+  if (t.priority === 'high') {
+    score += 35;
+    reasons.push('중요 표시');
+  } else if (t.priority === 'low') {
+    score -= 10;
+  }
+
+  if (t.status === 'doing') {
+    score += 12;
+    reasons.push('진행 중인 업무');
+  }
+
+  if (!t.due_on && t.status !== 'waiting') {
+    const age = diffDays(todayKst(new Date(t.created_at)), today);
+    if (age >= STALE_TASK_DAYS) {
+      score += 5;
+      reasons.push(`마감 없이 ${age}일 경과`);
+    }
+  }
+
+  return { task: t, score, reasons };
+}
+
+export function rankTasks(tasks: Task[], today: ISODate): ScoredTask[] {
+  return tasks
+    .map((t) => scoreTask(t, today))
+    .filter((s): s is ScoredTask => !!s)
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        (a.task.due_on ?? '9999').localeCompare(b.task.due_on ?? '9999') ||
+        a.task.created_at.localeCompare(b.task.created_at),
+    );
+}
+
+/** 홈 '오늘의 우선 업무' — 점수가 있는(=의미 있는 근거가 있는) 업무 최대 n건 */
+export function topPriorities(tasks: Task[], today: ISODate, n = 3): ScoredTask[] {
+  return rankTasks(tasks, today)
+    .filter((s) => s.score > 0)
+    .slice(0, n);
+}
+
+/* ───────────── 홈 KPI ───────────── */
+
+export function todayTasks(tasks: Task[], today: ISODate): Task[] {
+  return alive(tasks).filter(
+    (t) => (t.status === 'todo' || t.status === 'doing') && !!t.due_on && t.due_on <= today,
+  );
+}
+
+export function overdueTasks(tasks: Task[], today: ISODate): Task[] {
+  return alive(tasks).filter((t) => isOpen(t) && t.status !== 'waiting' && !!t.due_on && t.due_on < today);
+}
+
+export function waitingTasks(tasks: Task[]): Task[] {
+  return alive(tasks).filter((t) => t.status === 'waiting');
+}
+
+export function waitingNeedingCheck(tasks: Task[], today: ISODate): { task: Task; info: WaitingInfo }[] {
+  return waitingTasks(tasks)
+    .map((task) => ({ task, info: waitingInfo(task, today) }))
+    .filter((x) => x.info.needsCheck);
+}
+
+/* ───────────── 일정 전개 ───────────── */
+
+export interface EventOccurrence {
+  event: CalEvent;
+  date: ISODate;
+}
+
+export function expandEvents(events: CalEvent[], start: ISODate, end: ISODate): EventOccurrence[] {
+  const out: EventOccurrence[] = [];
+  for (const ev of alive(events)) {
+    for (const date of occurrencesBetween(normalizeRecurrence(ev.recurrence), ev.date, start, end)) {
+      out.push({ event: ev, date });
+    }
+  }
+  return out.sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      Number(b.event.all_day) - Number(a.event.all_day) ||
+      (a.event.start_time ?? '').localeCompare(b.event.start_time ?? '') ||
+      a.event.title.localeCompare(b.event.title),
+  );
+}
+
+/** 이번 주(월~일) 중 오늘 이후 남은 일정 */
+export function remainingWeekEvents(events: CalEvent[], today: ISODate): EventOccurrence[] {
+  return expandEvents(events, today, endOfWeek(today));
+}
+
+export function weekRange(today: ISODate): { start: ISODate; end: ISODate } {
+  return { start: startOfWeek(today), end: endOfWeek(today) };
+}
+
+/* ───────────── 업무 목록 그룹 ───────────── */
+
+export type TaskGroupKey = 'overdue' | 'today' | 'tomorrow' | 'week' | 'later' | 'nodate';
+export const TASK_GROUP_LABEL: Record<TaskGroupKey, string> = {
+  overdue: '마감 지남',
+  today: '오늘',
+  tomorrow: '내일',
+  week: '이번 주',
+  later: '이후',
+  nodate: '날짜 없음',
+};
+
+export function groupOpenTasks(tasks: Task[], today: ISODate): { key: TaskGroupKey; tasks: Task[] }[] {
+  const groups: Record<TaskGroupKey, Task[]> = { overdue: [], today: [], tomorrow: [], week: [], later: [], nodate: [] };
+  const weekEnd = endOfWeek(today);
+  for (const t of tasks) {
+    if (!t.due_on) groups.nodate.push(t);
+    else if (t.due_on < today) groups.overdue.push(t);
+    else if (t.due_on === today) groups.today.push(t);
+    else if (t.due_on === addDays(today, 1)) groups.tomorrow.push(t);
+    else if (t.due_on <= weekEnd) groups.week.push(t);
+    else groups.later.push(t);
+  }
+  const prio = (t: Task) => (t.priority === 'high' ? 0 : t.priority === 'normal' ? 1 : 2);
+  const sort = (arr: Task[]) =>
+    arr.sort(
+      (a, b) =>
+        (a.due_on ?? '').localeCompare(b.due_on ?? '') ||
+        (a.due_time ?? '99').localeCompare(b.due_time ?? '99') ||
+        prio(a) - prio(b) ||
+        b.created_at.localeCompare(a.created_at),
+    );
+  return (Object.keys(groups) as TaskGroupKey[])
+    .filter((k) => groups[k].length)
+    .map((key) => ({ key, tasks: sort(groups[key]) }));
+}
+
+/* ───────────── 반복 업무 ───────────── */
+
+/** 반복 업무를 완료했을 때 생성할 다음 회차의 마감일 */
+export function nextRecurringDue(t: Task, today: ISODate): ISODate | null {
+  const rule = normalizeRecurrence(t.recurrence);
+  if (!rule) return null;
+  const anchor = t.due_on ?? today;
+  const from = t.due_on && t.due_on > addDays(today, -1) ? t.due_on : addDays(today, -1);
+  let next = nextOccurrence(rule, from < anchor ? anchor : from, anchor);
+  if (t.due_on && next <= t.due_on) next = nextOccurrence(rule, t.due_on, anchor);
+  return next;
+}
+
+/* ───────────── 사업체 ───────────── */
+
+export const BUSINESS_STATUS_LABEL: Record<Business['status'], string> = {
+  operating: '운영 중',
+  preparing: '설립 준비',
+  inactive: '보관됨',
+};
+
+export const MILESTONE_STATUS_LABEL: Record<Milestone['status'], string> = {
+  todo: '대기',
+  doing: '진행 중',
+  done: '완료',
+};
+
+/** 신설법인 기본 진행 단계 (요청서 §9: 핵심 4단계만) */
+export const NEW_CORP_STEPS = ['설립 준비', '법인 등기', '사업자등록', '운영 준비'];
+
+/**
+ * 온라인 법인설립시스템 (중소벤처기업부·창업진흥원 운영 '스타트비즈')
+ * 2026-12-10 웹 검색으로 주소 확인(법제처 찾기쉬운 생활법령·정책브리핑 등 다수 출처).
+ * 개발 환경 네트워크 제한으로 직접 접속 확인은 NOT RUN. 링크는 사업체 화면에서 수정 가능.
+ */
+export const STARTBIZ_URL = 'https://www.startbiz.go.kr';
+
+export function businessProgress(milestones: Milestone[]): {
+  done: number;
+  total: number;
+  pct: number;
+  current: Milestone | null;
+} {
+  const ms = alive(milestones).sort((a, b) => a.sort_order - b.sort_order);
+  const done = ms.filter((m) => m.status === 'done').length;
+  const current = ms.find((m) => m.status === 'doing') ?? ms.find((m) => m.status !== 'done') ?? null;
+  return { done, total: ms.length, pct: ms.length ? Math.round((done / ms.length) * 100) : 0, current };
+}
+
+export function sortBusinesses(list: Business[]): Business[] {
+  return [...list].sort((a, b) => a.sort_order - b.sort_order || a.created_at.localeCompare(b.created_at));
+}
+
+export function nextTaskOf(tasks: Task[], businessId: string, today: ISODate): Task | null {
+  const own = alive(tasks).filter((t) => t.business_id === businessId);
+  const ranked = rankTasks(own, today);
+  if (ranked[0]) return ranked[0].task;
+  // 점수 대상이 없으면 열린 업무 중 가장 가까운 것
+  const open = own.filter((t) => isOpen(t)).sort((a, b) => (a.due_on ?? '9999').localeCompare(b.due_on ?? '9999'));
+  return open[0] ?? null;
+}
+
+/* ───────────── 입력 검증 ───────────── */
+
+export const LIMITS = { title: 200, memo: 5000, name: 60, note: 10000, url: 2000 } as const;
+
+export function cleanText(v: unknown, max: number): string {
+  return String(v ?? '')
+    .replace(/\r\n/g, '\n')
+    .trim()
+    .slice(0, max);
+}
+
+/** http(s) 링크만 허용 (javascript: 등 차단) */
+export function safeUrl(v: unknown): string | null {
+  const raw = String(v ?? '').trim();
+  if (!raw) return null;
+  const withProto = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
+  try {
+    const u = new URL(withProto);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    if (!u.hostname.includes('.') && u.hostname !== 'localhost') return null;
+    return u.toString().slice(0, LIMITS.url);
+  } catch {
+    return null;
+  }
+}
+
+/** 메모 첫 줄 → 업무 제목 */
+export function noteToTaskTitle(body: string): { title: string; memo: string | null } {
+  const lines = body.split('\n').map((l) => l.trim());
+  const firstIdx = lines.findIndex((l) => l.length > 0);
+  if (firstIdx < 0) return { title: '', memo: null };
+  const first = lines[firstIdx];
+  const title = first.length > 80 ? `${first.slice(0, 79)}…` : first;
+  const rest = lines.slice(firstIdx + 1).join('\n').trim();
+  const memo = first.length > 80 ? body.trim() : rest || null;
+  return { title, memo };
+}

@@ -1,0 +1,200 @@
+'use client';
+import { useMemo, useState } from 'react';
+import { ChevronDown, Trash2 } from 'lucide-react';
+import { addEvent, softDelete, updateEvent } from '@/lib/actions';
+import { recurrenceLabel } from '@/lib/dates';
+import { useToday } from '@/lib/hooks';
+import { useData } from '@/lib/store';
+import { ui, useUI } from '@/lib/ui';
+import type { CalEvent } from '@/lib/types';
+import { Overlay } from '../ui/Overlay';
+import { Button, Switch, TextArea, TextInput } from '../ui/primitives';
+import {
+  ChoiceRow,
+  DateQuick,
+  Label,
+  OwnerPicker,
+  RECURRENCE_OPTIONS,
+  TimeInput,
+  keyToRecurrence,
+  recurrenceToKey,
+  type Owner,
+} from './controls';
+
+type Draft = Pick<CalEvent, 'title' | 'date' | 'all_day' | 'start_time' | 'end_time' | 'location' | 'memo' | 'recurrence' | 'reminder_minutes'> &
+  Owner;
+
+const REMINDER_OPTIONS: { value: number; label: string }[] = [
+  { value: -1, label: '없음' },
+  { value: 0, label: '시작 시각' },
+  { value: 10, label: '10분 전' },
+  { value: 30, label: '30분 전' },
+  { value: 60, label: '1시간 전' },
+  { value: 1440, label: '하루 전' },
+];
+
+function EventForm({ ev, preset, onDone }: { ev?: CalEvent; preset?: Partial<CalEvent>; onDone: () => void }) {
+  const today = useToday();
+  const src = ev ?? preset;
+  const [d, setD] = useState<Draft>(() => ({
+    title: src?.title ?? '',
+    date: src?.date ?? today,
+    all_day: src?.all_day ?? true,
+    start_time: src?.start_time ?? null,
+    end_time: src?.end_time ?? null,
+    location: src?.location ?? null,
+    memo: src?.memo ?? null,
+    recurrence: src?.recurrence ?? null,
+    reminder_minutes: src?.reminder_minutes ?? null,
+    business_id: src?.business_id ?? null,
+    scope: src?.business_id ? null : (src?.scope ?? 'personal'),
+  }));
+  const [more, setMore] = useState(() => !!ev && !!(ev.location || ev.memo || ev.recurrence || ev.reminder_minutes !== null));
+  const [saving, setSaving] = useState(false);
+  const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }));
+
+  const save = async () => {
+    if (saving || !d.title.trim()) return;
+    setSaving(true);
+    const payload = { ...d, reminder_minutes: d.all_day && d.reminder_minutes !== null && d.reminder_minutes < 1440 ? null : d.reminder_minutes };
+    const ok = ev ? await updateEvent(ev.id, payload) : !!(await addEvent(payload));
+    setSaving(false);
+    if (ok) onDone();
+  };
+
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+      className="space-y-5"
+      data-testid="event-form"
+    >
+      <div>
+        <label htmlFor="event-title" className="sr-only">
+          일정 제목
+        </label>
+        <TextInput
+          id="event-title"
+          data-autofocus
+          value={d.title}
+          onChange={(e) => set('title', e.target.value)}
+          placeholder="어떤 일정인가요?"
+          maxLength={200}
+          autoComplete="off"
+          enterKeyHint="done"
+          className="min-h-14 text-[1.0625rem] font-semibold"
+          data-testid="event-title"
+        />
+      </div>
+
+      <DateQuick label="날짜" value={d.date} onChange={(v) => set('date', v ?? today)} allowNone={false} testId="event-date" />
+
+      <div className="space-y-4">
+        <div className="flex min-h-11 items-center justify-between">
+          <span className="text-[0.9375rem] font-semibold text-ink-2">하루 종일</span>
+          <Switch checked={d.all_day} onChange={(v) => set('all_day', v)} label="하루 종일" testId="event-allday" />
+        </div>
+        {!d.all_day && (
+          <div className="grid grid-cols-2 gap-3">
+            <TimeInput label="시작" value={d.start_time} onChange={(v) => set('start_time', v)} testId="event-start" />
+            <TimeInput label="종료 (선택)" value={d.end_time} onChange={(v) => set('end_time', v)} testId="event-end" />
+          </div>
+        )}
+      </div>
+
+      <OwnerPicker value={{ business_id: d.business_id, scope: d.scope }} onChange={(o) => setD((p) => ({ ...p, ...o }))} testId="event-owner" />
+
+      {!more ? (
+        <button
+          type="button"
+          onClick={() => setMore(true)}
+          className="press inline-flex min-h-11 items-center gap-1 rounded-xl px-1 text-[0.9375rem] font-semibold text-soft-fg"
+          data-testid="event-more"
+        >
+          반복·알림·장소·메모 더 입력하기
+          <ChevronDown size={18} aria-hidden="true" />
+        </button>
+      ) : (
+        <div className="space-y-5">
+          <div>
+            <ChoiceRow
+              label="반복"
+              value={recurrenceToKey(d.recurrence)}
+              options={RECURRENCE_OPTIONS}
+              onChange={(k) => set('recurrence', keyToRecurrence(k, d.recurrence))}
+              testId="event-recurrence"
+            />
+            {d.recurrence && (
+              <p className="mt-1.5 text-[0.875rem] text-ink-3">
+                {recurrenceLabel(d.recurrence, d.date)}
+                {ev?.recurrence && ' · 수정하면 모든 회차에 함께 적용돼요.'}
+              </p>
+            )}
+          </div>
+          <div>
+            <ChoiceRow
+              label="알림"
+              value={d.reminder_minutes ?? -1}
+              options={d.all_day ? REMINDER_OPTIONS.filter((o) => o.value === -1 || o.value === 1440) : REMINDER_OPTIONS}
+              onChange={(v) => set('reminder_minutes', v < 0 ? null : v)}
+              testId="event-reminder"
+            />
+            <p className="mt-1.5 text-[0.875rem] text-ink-3">앱이 열려 있을 때 화면 안에서 알려드려요. (휴대폰 푸시 알림은 아직 없어요)</p>
+          </div>
+          <div>
+            <Label htmlFor="event-location">장소</Label>
+            <TextInput id="event-location" value={d.location ?? ''} onChange={(e) => set('location', e.target.value || null)} maxLength={200} />
+          </div>
+          <div>
+            <Label htmlFor="event-memo">메모</Label>
+            <TextArea id="event-memo" value={d.memo ?? ''} onChange={(e) => set('memo', e.target.value || null)} rows={3} maxLength={5000} />
+          </div>
+        </div>
+      )}
+
+      <div className="sticky bottom-0 -mx-5 flex gap-2 border-t border-line bg-surface px-5 pt-3 lg:-mx-6 lg:px-6">
+        {ev && (
+          <Button
+            variant="danger"
+            icon={Trash2}
+            aria-label="일정 삭제"
+            data-testid="event-delete"
+            className="px-4"
+            onClick={() => {
+              void softDelete('events', ev.id);
+              onDone();
+            }}
+          >
+            <span className="hidden sm:inline">삭제</span>
+          </Button>
+        )}
+        <Button type="submit" className="flex-1" disabled={saving || !d.title.trim()} data-testid="event-save">
+          {ev ? '저장' : '일정 등록'}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export function EventEditor() {
+  const st = useUI((s) => s.event);
+  const events = useData((s) => s.events);
+  const ev = useMemo(() => (st.id ? events.find((e) => e.id === st.id && !e.deleted_at) : undefined), [st.id, events]);
+  const [key, setKey] = useState(0);
+  const [lastOpen, setLastOpen] = useState(false);
+  if (st.open !== lastOpen) {
+    setLastOpen(st.open);
+    if (st.open) setKey((k) => k + 1);
+  }
+  return (
+    <Overlay open={st.open} onClose={ui.closeEvent} title={st.id ? '일정 수정' : '새 일정'} testId="event-editor" size="lg">
+      {st.id && !ev ? (
+        <p className="py-8 text-center text-ink-3">삭제되었거나 찾을 수 없는 일정이에요.</p>
+      ) : (
+        <EventForm key={key} ev={ev} preset={st.preset} onDone={ui.closeEvent} />
+      )}
+    </Overlay>
+  );
+}

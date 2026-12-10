@@ -1,0 +1,575 @@
+'use client';
+/**
+ * 사업체 상세 — 이름·상태·다음 핵심 업무를 먼저, 나머지는 탭으로 단계적 노출
+ */
+import Link from 'next/link';
+import { Suspense, useMemo, useState } from 'react';
+import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
+import {
+  ArrowLeft,
+  CalendarPlus,
+  Check,
+  ExternalLink,
+  Link2,
+  Mail,
+  NotebookPen,
+  Pencil,
+  Phone,
+  Plus,
+  Trash2,
+  UserRound,
+} from 'lucide-react';
+import { addMilestone, saveContact, saveLink, softDelete, updateMilestone } from '@/lib/actions';
+import { addDays, formatShortDate } from '@/lib/dates';
+import {
+  MILESTONE_STATUS_LABEL,
+  alive,
+  businessProgress,
+  expandEvents,
+  groupOpenTasks,
+  isOpen,
+  nextTaskOf,
+  TASK_GROUP_LABEL,
+} from '@/lib/domain';
+import { useToday } from '@/lib/hooks';
+import { useData } from '@/lib/store';
+import { ui } from '@/lib/ui';
+import type { Business, Contact, Milestone, MilestoneStatus } from '@/lib/types';
+import { BizIcon, StatusPill } from '@/components/biz/visual';
+import { EventRow, MoreLink, NoteRow, TaskRow } from '@/components/items';
+import { QuickAdd } from '@/components/QuickAdd';
+import { Button, Card, cx, EmptyState, IconButton, TextInput } from '@/components/ui/primitives';
+
+type Tab = 'overview' | 'tasks' | 'events' | 'notes';
+
+const KIND_LABEL: Record<Business['kind'], string> = { existing: '기존 사업체', new_corp: '신설법인', other: '기타' };
+const NEXT_STATUS: Record<MilestoneStatus, MilestoneStatus> = { todo: 'doing', doing: 'done', done: 'todo' };
+
+function SectionTitle({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
+  return (
+    <div className="mb-2 flex min-h-10 items-center justify-between gap-2">
+      <h2 className="text-[1.0625rem] font-bold text-ink">{children}</h2>
+      {action}
+    </div>
+  );
+}
+
+function Milestones({ biz, items }: { biz: Business; items: Milestone[] }) {
+  const [title, setTitle] = useState('');
+  const [adding, setAdding] = useState(false);
+  const prog = businessProgress(items);
+  const sorted = alive(items).sort((a, b) => a.sort_order - b.sort_order);
+  const isCorp = biz.kind === 'new_corp';
+  return (
+    <section aria-label={isCorp ? '설립 진행 단계' : '확인 항목'} data-testid="milestones">
+      <SectionTitle
+        action={
+          !adding && (
+            <button type="button" onClick={() => setAdding(true)} className="press inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
+              <Plus size={17} aria-hidden="true" />
+              항목 추가
+            </button>
+          )
+        }
+      >
+        {isCorp ? '설립 진행 단계' : '확인 항목'}
+        {prog.total > 0 && (
+          <span className="tnum ml-2 text-[0.9375rem] font-semibold text-ink-3">
+            {prog.done}/{prog.total}
+          </span>
+        )}
+      </SectionTitle>
+      <Card className="px-4 sm:px-5">
+        {sorted.length === 0 && !adding && (
+          <p className="py-5 text-center text-[0.9375rem] text-ink-3">
+            {isCorp ? '진행 단계를 추가해 주세요.' : '필요한 항목만 추가하세요. (예: 법인 등기 확인, 사업자등록, 세무사 선임)'}
+          </p>
+        )}
+        <ol className="divide-y divide-line">
+          {sorted.map((m) => (
+            <li key={m.id} className="flex items-center gap-3 py-2.5" data-testid="milestone">
+              <button
+                type="button"
+                onClick={() => void updateMilestone(m.id, { status: NEXT_STATUS[m.status] })}
+                className={cx(
+                  'press inline-flex min-h-10 w-[4.75rem] shrink-0 items-center justify-center gap-1 rounded-full text-[0.8125rem] font-bold',
+                  m.status === 'done' ? 'bg-success-soft text-success' : m.status === 'doing' ? 'bg-active text-soft-fg' : 'bg-surface-3 text-ink-2',
+                )}
+                aria-label={`${m.title}: ${MILESTONE_STATUS_LABEL[m.status]} (눌러서 다음 상태로)`}
+                data-testid="milestone-status"
+              >
+                {m.status === 'done' && <Check size={14} strokeWidth={3} aria-hidden="true" />}
+                {MILESTONE_STATUS_LABEL[m.status]}
+              </button>
+              <span className="min-w-0 flex-1">
+                <span className={cx('block break-any text-[1rem] font-semibold', m.status === 'done' ? 'text-ink-2' : 'text-ink')}>{m.title}</span>
+                {m.done_on && <span className="tnum block text-[0.8125rem] text-ink-3">{m.done_on.replaceAll('-', '.')} 완료 표시</span>}
+              </span>
+              <IconButton icon={Trash2} size={18} label={`${m.title} 삭제`} onClick={() => void softDelete('milestones', m.id)} className="text-ink-3" />
+            </li>
+          ))}
+        </ol>
+        {adding && (
+          <form
+            className="flex gap-2 py-3"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!title.trim()) return;
+              if (await addMilestone(biz.id, title)) setTitle('');
+            }}
+          >
+            <label htmlFor="ms-title" className="sr-only">
+              항목 이름
+            </label>
+            <TextInput id="ms-title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="항목 이름" maxLength={60} />
+            <Button type="submit" variant="soft" disabled={!title.trim()} className="shrink-0">
+              추가
+            </Button>
+            <Button variant="ghost" onClick={() => setAdding(false)} className="shrink-0 px-3">
+              닫기
+            </Button>
+          </form>
+        )}
+      </Card>
+      <p className="mt-2 px-1 text-[0.8125rem] text-ink-3">
+        단계 표시는 기록용이에요. 여기서 바꿔도 실제 등기·사업자등록이 진행되지는 않아요.
+      </p>
+    </section>
+  );
+}
+
+function Links({ biz }: { biz: Business }) {
+  const links = useData((s) => s.links);
+  const list = alive(links)
+    .filter((l) => l.business_id === biz.id)
+    .sort((a, b) => a.sort_order - b.sort_order);
+  const [open, setOpen] = useState(false);
+  const [title, setTitle] = useState('');
+  const [url, setUrl] = useState('');
+  return (
+    <section aria-label="링크" data-testid="links">
+      <SectionTitle
+        action={
+          !open && (
+            <button type="button" onClick={() => setOpen(true)} className="press inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
+              <Plus size={17} aria-hidden="true" />
+              링크 추가
+            </button>
+          )
+        }
+      >
+        바로가기 링크
+      </SectionTitle>
+      <Card className="px-4 sm:px-5">
+        {list.length === 0 && !open && <p className="py-5 text-center text-[0.9375rem] text-ink-3">자주 여는 사이트를 등록해 두세요.</p>}
+        <ul className="divide-y divide-line">
+          {list.map((l) => (
+            <li key={l.id} className="flex items-center gap-2">
+              <a
+                href={l.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="press flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2"
+                data-testid="link-item"
+              >
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-ink-2">
+                  <Link2 size={18} aria-hidden="true" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[1rem] font-semibold text-ink">{l.title}</span>
+                  <span className="block truncate text-[0.8125rem] text-ink-3">{l.url.replace(/^https?:\/\//, '').replace(/\/$/, '')}</span>
+                </span>
+                <ExternalLink size={17} className="shrink-0 text-ink-3" aria-label="새 창" />
+              </a>
+              <IconButton icon={Trash2} size={18} label={`${l.title} 링크 삭제`} onClick={() => void softDelete('links', l.id)} className="text-ink-3" />
+            </li>
+          ))}
+        </ul>
+        {open && (
+          <form
+            className="grid gap-2 py-3 sm:grid-cols-[1fr_1.4fr_auto]"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (await saveLink(biz.id, { title, url })) {
+                setTitle('');
+                setUrl('');
+                setOpen(false);
+              }
+            }}
+          >
+            <TextInput aria-label="링크 이름" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="이름" maxLength={60} autoFocus />
+            <TextInput aria-label="링크 주소" type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" maxLength={2000} />
+            <div className="flex gap-2">
+              <Button type="submit" variant="soft" disabled={!title.trim() || !url.trim()} className="flex-1">
+                저장
+              </Button>
+              <Button variant="ghost" onClick={() => setOpen(false)} className="px-3">
+                닫기
+              </Button>
+            </div>
+          </form>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+function Contacts({ biz }: { biz: Business }) {
+  const contacts = useData((s) => s.contacts);
+  const list = alive(contacts).filter((c) => c.business_id === biz.id);
+  const [edit, setEdit] = useState<Partial<Contact> | null>(null);
+  return (
+    <section aria-label="연락처" data-testid="contacts">
+      <SectionTitle
+        action={
+          !edit && (
+            <button type="button" onClick={() => setEdit({})} className="press inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
+              <Plus size={17} aria-hidden="true" />
+              연락처 추가
+            </button>
+          )
+        }
+      >
+        연락처
+      </SectionTitle>
+      <Card className="px-4 sm:px-5">
+        {list.length === 0 && !edit && <p className="py-5 text-center text-[0.9375rem] text-ink-3">세무사·담당자 등 자주 연락하는 분을 등록하세요.</p>}
+        <ul className="divide-y divide-line">
+          {list.map((c) => (
+            <li key={c.id} className="flex items-center gap-2 py-2.5">
+              <button type="button" onClick={() => setEdit(c)} className="press flex min-w-0 flex-1 items-center gap-3 text-left">
+                <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-ink-2">
+                  <UserRound size={18} aria-hidden="true" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-[1rem] font-semibold text-ink">
+                    {c.name}
+                    {c.role && <span className="ml-1.5 text-[0.875rem] font-medium text-ink-3">{c.role}</span>}
+                  </span>
+                  {c.memo && <span className="block truncate text-[0.8125rem] text-ink-3">{c.memo}</span>}
+                </span>
+              </button>
+              {c.phone && (
+                <a href={`tel:${c.phone.replace(/[^0-9+]/g, '')}`} aria-label={`${c.name}에게 전화`} className="press grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2">
+                  <Phone size={19} aria-hidden="true" />
+                </a>
+              )}
+              {c.email && (
+                <a href={`mailto:${c.email}`} aria-label={`${c.name}에게 메일`} className="press grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2">
+                  <Mail size={19} aria-hidden="true" />
+                </a>
+              )}
+            </li>
+          ))}
+        </ul>
+        {edit && (
+          <form
+            className="grid gap-2 py-3 sm:grid-cols-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (await saveContact(biz.id, { ...edit, name: edit.name ?? '' }, edit.id)) setEdit(null);
+            }}
+          >
+            <TextInput aria-label="이름" autoFocus value={edit.name ?? ''} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="이름" maxLength={60} />
+            <TextInput aria-label="역할" value={edit.role ?? ''} onChange={(e) => setEdit({ ...edit, role: e.target.value })} placeholder="역할 (예: 담당 세무사)" maxLength={60} />
+            <TextInput aria-label="전화" type="tel" inputMode="tel" value={edit.phone ?? ''} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} placeholder="전화번호" maxLength={40} />
+            <TextInput aria-label="이메일" type="email" inputMode="email" value={edit.email ?? ''} onChange={(e) => setEdit({ ...edit, email: e.target.value })} placeholder="이메일" maxLength={200} />
+            <TextInput aria-label="메모" className="sm:col-span-2" value={edit.memo ?? ''} onChange={(e) => setEdit({ ...edit, memo: e.target.value })} placeholder="메모 (선택)" maxLength={2000} />
+            <div className="flex gap-2 sm:col-span-2">
+              {edit.id && (
+                <Button
+                  variant="danger"
+                  icon={Trash2}
+                  aria-label="연락처 삭제"
+                  className="px-4"
+                  onClick={async () => {
+                    if (await softDelete('contacts', edit.id!)) setEdit(null);
+                  }}
+                />
+              )}
+              <Button type="submit" variant="soft" disabled={!edit.name?.trim()} className="flex-1">
+                저장
+              </Button>
+              <Button variant="ghost" onClick={() => setEdit(null)} className="px-4">
+                닫기
+              </Button>
+            </div>
+          </form>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+const INFO_LABEL: [keyof Business['info'], string][] = [
+  ['reg_no', '사업자등록번호'],
+  ['corp_no', '법인등록번호'],
+  ['founded_on', '설립일'],
+  ['ceo', '대표자'],
+  ['tax_accountant', '담당 세무사'],
+  ['address', '주소'],
+  ['memo', '메모'],
+];
+
+function BasicInfo({ biz }: { biz: Business }) {
+  const rows = INFO_LABEL.filter(([k]) => biz.info?.[k]);
+  return (
+    <section aria-label="기본 정보" data-testid="basic-info">
+      <SectionTitle
+        action={
+          <button type="button" onClick={() => ui.editBusiness(biz.id)} className="press inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
+            <Pencil size={16} aria-hidden="true" />
+            수정
+          </button>
+        }
+      >
+        기본 정보
+      </SectionTitle>
+      <Card className="px-4 sm:px-5">
+        {rows.length === 0 ? (
+          <p className="py-5 text-center text-[0.9375rem] text-ink-3">입력된 정보가 없어요. 서류로 확인된 정보만 입력해 주세요.</p>
+        ) : (
+          <dl className="divide-y divide-line">
+            {rows.map(([k, label]) => (
+              <div key={k} className="flex gap-3 py-3">
+                <dt className="w-28 shrink-0 text-[0.9375rem] text-ink-3">{label}</dt>
+                <dd className="min-w-0 flex-1 whitespace-pre-wrap break-any text-[0.9375rem] font-medium text-ink">{biz.info[k]}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </Card>
+    </section>
+  );
+}
+
+function DetailInner() {
+  const params = useParams<{ id: string }>();
+  const id = params?.id;
+  const sp = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const today = useToday();
+  const businesses = useData((s) => s.businesses);
+  const milestones = useData((s) => s.milestones);
+  const tasks = useData((s) => s.tasks);
+  const events = useData((s) => s.events);
+  const notes = useData((s) => s.notes);
+  const biz = businesses.find((b) => b.id === id && !b.deleted_at);
+
+  const tabParam = sp.get('tab');
+  const tab: Tab = tabParam === 'tasks' || tabParam === 'events' || tabParam === 'notes' ? tabParam : 'overview';
+  const setTab = (t: Tab) => router.replace(t === 'overview' ? pathname : `${pathname}?tab=${t}`, { scroll: false });
+
+  const data = useMemo(() => {
+    if (!biz) return null;
+    const own = alive(tasks).filter((t) => t.business_id === biz.id);
+    const open = own.filter(isOpen);
+    const done = own.length - open.length;
+    const upcoming = expandEvents(
+      events.filter((e) => e.business_id === biz.id),
+      today,
+      addDays(today, 90),
+    );
+    const bizNotes = alive(notes)
+      .filter((n) => n.business_id === biz.id)
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated_at.localeCompare(a.updated_at));
+    return { open, done, upcoming, bizNotes, next: nextTaskOf(tasks, biz.id, today), ms: milestones.filter((m) => m.business_id === biz.id) };
+  }, [biz, tasks, events, notes, milestones, today]);
+
+  if (!biz || !data) {
+    return (
+      <EmptyState
+        icon={NotebookPen}
+        title="사업체를 찾을 수 없어요"
+        description="삭제되었거나 주소가 잘못되었어요. 휴지통에서 복구할 수 있어요."
+        action={
+          <Link href="/businesses" className="press inline-flex min-h-12 items-center rounded-2xl bg-primary px-5 font-semibold text-primary-fg">
+            사업체 목록으로
+          </Link>
+        }
+      />
+    );
+  }
+
+  const tabs: { value: Tab; label: string; count?: number }[] = [
+    { value: 'overview', label: '개요' },
+    { value: 'tasks', label: '업무', count: data.open.length },
+    { value: 'events', label: '일정', count: data.upcoming.length },
+    { value: 'notes', label: '메모', count: data.bizNotes.length },
+  ];
+
+  return (
+    <div data-testid="business-detail">
+      <Link href="/businesses" className="press -ml-1 mb-2 inline-flex min-h-10 items-center gap-1 rounded-xl px-1 text-[0.9375rem] font-medium text-ink-2 lg:hidden">
+        <ArrowLeft size={18} aria-hidden="true" />
+        사업체
+      </Link>
+
+      <header className="flex items-start gap-3.5">
+        <BizIcon biz={biz} size="lg" />
+        <div className="min-w-0 flex-1">
+          <h1 className="break-any text-[1.5rem] font-bold leading-tight text-ink lg:text-[1.75rem]" data-testid="biz-title">
+            {biz.name}
+          </h1>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[0.875rem] text-ink-3">
+            <StatusPill status={biz.status} />
+            <span>{KIND_LABEL[biz.kind]}</span>
+          </div>
+        </div>
+        <IconButton icon={Pencil} label="사업체 정보 수정" onClick={() => ui.editBusiness(biz.id)} data-testid="biz-edit" />
+      </header>
+
+      {biz.external_ax_url && (
+        <a
+          href={biz.external_ax_url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="press mt-4 flex min-h-14 items-center gap-3 rounded-2xl bg-primary px-4 text-primary-fg shadow-1"
+          data-testid="ax-link"
+        >
+          <ExternalLink size={20} aria-hidden="true" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[1rem] font-bold">기존 AX 시스템 열기</span>
+            <span className="block truncate text-[0.8125rem] opacity-85">{biz.external_ax_url.replace(/^https?:\/\//, '')}</span>
+          </span>
+          <span className="text-[0.8125rem] opacity-85">새 창</span>
+        </a>
+      )}
+
+      <section aria-label="다음 할 일" className="mt-5">
+        <h2 className="mb-1.5 px-1 text-[0.9375rem] font-bold text-ink-2">다음 할 일</h2>
+        <Card className="px-4 sm:px-5">
+          {data.next ? (
+            <TaskRow task={data.next} showBiz={false} />
+          ) : (
+            <div className="flex items-center justify-between gap-3 py-3">
+              <p className="text-[0.9375rem] text-ink-3">열린 업무가 없어요.</p>
+              <Button size="sm" variant="soft" icon={Plus} onClick={() => ui.newTask({ business_id: biz.id })}>
+                업무 추가
+              </Button>
+            </div>
+          )}
+        </Card>
+      </section>
+
+      <div role="tablist" aria-label="사업체 정보" className="no-scrollbar -mx-4 mt-6 flex gap-1 overflow-x-auto border-b border-line px-4 sm:mx-0 sm:px-0">
+        {tabs.map((t) => {
+          const on = tab === t.value;
+          return (
+            <button
+              key={t.value}
+              type="button"
+              role="tab"
+              aria-selected={on}
+              onClick={() => setTab(t.value)}
+              data-testid={`biz-tab-${t.value}`}
+              className={cx(
+                'press relative min-h-12 shrink-0 px-4 text-[1rem]',
+                on ? 'font-bold text-ink after:absolute after:inset-x-3 after:bottom-0 after:h-[3px] after:rounded-full after:bg-primary' : 'font-medium text-ink-3',
+              )}
+            >
+              {t.label}
+              {t.count !== undefined && t.count > 0 && <span className="tnum ml-1 text-[0.875rem] text-ink-3">{t.count}</span>}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="mt-5 space-y-6" role="tabpanel">
+        {tab === 'overview' && (
+          <div className="grid gap-6 lg:grid-cols-2">
+            <div className="space-y-6">
+              <Milestones biz={biz} items={data.ms} />
+              <BasicInfo biz={biz} />
+            </div>
+            <div className="space-y-6">
+              <Links biz={biz} />
+              <Contacts biz={biz} />
+            </div>
+          </div>
+        )}
+
+        {tab === 'tasks' && (
+          <>
+            <QuickAdd preset={{ business_id: biz.id }} placeholder={`${biz.short_name || biz.name} 업무 입력 후 Enter`} testId="biz-quick-add" />
+            {data.open.length === 0 ? (
+              <Card className="px-4">
+                <EmptyState compact icon={NotebookPen} title="열린 업무가 없어요" />
+              </Card>
+            ) : (
+              groupOpenTasks(data.open, today).map((g) => (
+                <section key={g.key} aria-label={TASK_GROUP_LABEL[g.key]}>
+                  <h3 className={cx('mb-1.5 px-1 text-[0.9375rem] font-bold', g.key === 'overdue' ? 'text-danger' : 'text-ink-2')}>{TASK_GROUP_LABEL[g.key]}</h3>
+                  <Card className="px-4 sm:px-5">
+                    <ul className="divide-y divide-line">
+                      {g.tasks.map((t) => (
+                        <li key={t.id}>
+                          <TaskRow task={t} showBiz={false} />
+                        </li>
+                      ))}
+                    </ul>
+                  </Card>
+                </section>
+              ))
+            )}
+            {data.done > 0 && <MoreLink onClick={() => router.push(`/tasks?biz=${biz.id}&status=done`)}>완료한 업무 {data.done}건 보기</MoreLink>}
+          </>
+        )}
+
+        {tab === 'events' && (
+          <>
+            <div className="flex justify-end">
+              <Button size="sm" variant="soft" icon={CalendarPlus} onClick={() => ui.newEvent({ business_id: biz.id })}>
+                일정 추가
+              </Button>
+            </div>
+            <Card className="px-4 sm:px-5">
+              {data.upcoming.length === 0 ? (
+                <EmptyState compact icon={CalendarPlus} title="앞으로 90일 안의 일정이 없어요" />
+              ) : (
+                <ul className="divide-y divide-line">
+                  {data.upcoming.slice(0, 30).map((o) => (
+                    <li key={`${o.event.id}:${o.date}`}>
+                      <EventRow ev={o.event} date={o.date} showDate showBiz={false} />
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Card>
+            {data.upcoming.length > 0 && <p className="px-1 text-[0.8125rem] text-ink-3">오늘부터 {formatShortDate(addDays(today, 90), today)}까지</p>}
+          </>
+        )}
+
+        {tab === 'notes' && (
+          <>
+            <div className="flex justify-end">
+              <Button size="sm" variant="soft" icon={Plus} onClick={() => ui.newNote({ business_id: biz.id })}>
+                메모 추가
+              </Button>
+            </div>
+            {data.bizNotes.length === 0 ? (
+              <Card className="px-4">
+                <EmptyState compact icon={NotebookPen} title="메모가 없어요" />
+              </Card>
+            ) : (
+              <div className="grid gap-3 sm:grid-cols-2">
+                {data.bizNotes.map((n) => (
+                  <NoteRow key={n.id} note={n} showBiz={false} />
+                ))}
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export default function BusinessDetailPage() {
+  return (
+    <Suspense fallback={null}>
+      <DetailInner />
+    </Suspense>
+  );
+}

@@ -1,0 +1,282 @@
+'use client';
+import Link from 'next/link';
+import { Check, ChevronRight, type LucideIcon } from 'lucide-react';
+import { forwardRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from 'react';
+
+const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(' ');
+export { cx };
+
+type BtnVariant = 'primary' | 'soft' | 'ghost' | 'outline' | 'danger' | 'ai';
+
+const BTN: Record<BtnVariant, string> = {
+  primary: 'bg-primary text-primary-fg hover:brightness-[1.06] shadow-1',
+  soft: 'bg-active text-soft-fg hover:brightness-[0.98]',
+  ghost: 'text-ink-2 hover:bg-surface-2',
+  outline: 'border border-line-strong bg-surface text-ink hover:bg-surface-2',
+  danger: 'bg-danger-soft text-danger hover:brightness-[0.98]',
+  ai: 'bg-ai text-white hover:brightness-[1.06] shadow-1',
+};
+
+export const Button = forwardRef<
+  HTMLButtonElement,
+  ButtonHTMLAttributes<HTMLButtonElement> & { variant?: BtnVariant; size?: 'md' | 'sm'; icon?: LucideIcon; block?: boolean }
+>(function Button({ variant = 'primary', size = 'md', icon: Icon, block, className, children, type = 'button', ...rest }, ref) {
+  return (
+    <button
+      ref={ref}
+      type={type}
+      className={cx(
+        'press inline-flex items-center justify-center gap-1.5 rounded-2xl font-semibold disabled:cursor-not-allowed disabled:opacity-50',
+        size === 'md' ? 'min-h-12 px-5 text-[1rem]' : 'min-h-10 px-3.5 text-[0.9375rem]',
+        block && 'w-full',
+        BTN[variant],
+        className,
+      )}
+      {...rest}
+    >
+      {Icon && <Icon size={size === 'md' ? 20 : 18} aria-hidden="true" />}
+      {children}
+    </button>
+  );
+});
+
+export function IconButton({
+  icon: Icon,
+  label,
+  className,
+  size = 22,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { icon: LucideIcon; label: string; size?: number }) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      className={cx('press grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-2 hover:bg-surface-2', className)}
+      {...rest}
+    >
+      <Icon size={size} aria-hidden="true" />
+    </button>
+  );
+}
+
+export function Card({ className, children, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div className={cx('rounded-[22px] bg-surface shadow-1', className)} {...rest}>
+      {children}
+    </div>
+  );
+}
+
+export function SectionHeader({
+  title,
+  href,
+  linkLabel = '전체보기',
+  action,
+  id,
+}: {
+  title: ReactNode;
+  href?: string;
+  linkLabel?: string;
+  action?: ReactNode;
+  id?: string;
+}) {
+  return (
+    <div className="mb-2.5 flex min-h-10 items-center justify-between gap-3">
+      <h2 id={id} className="text-[1.125rem] font-bold text-ink">
+        {title}
+      </h2>
+      {action}
+      {href && (
+        <Link href={href} className="press -mr-1 inline-flex min-h-10 items-center gap-0.5 rounded-xl px-2 text-[0.9375rem] font-medium text-ink-2 hover:bg-surface-2">
+          {linkLabel}
+          <ChevronRight size={18} aria-hidden="true" />
+        </Link>
+      )}
+    </div>
+  );
+}
+
+export function Chip({
+  selected,
+  children,
+  className,
+  count,
+  ...rest
+}: ButtonHTMLAttributes<HTMLButtonElement> & { selected?: boolean; count?: number }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      className={cx(
+        'press inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-[0.9375rem] font-semibold',
+        selected ? 'bg-primary text-primary-fg shadow-1' : 'bg-surface text-ink-2 ring-1 ring-line hover:bg-surface-2',
+        className,
+      )}
+      {...rest}
+    >
+      {children}
+      {count !== undefined && <span className={cx('tnum', selected ? 'opacity-90' : 'text-ink-3')}>{count}</span>}
+    </button>
+  );
+}
+
+export function Segmented<T extends string>({
+  value,
+  onChange,
+  options,
+  label,
+  testId,
+  full,
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: { value: T; label: string; icon?: LucideIcon; testId?: string }[];
+  label: string;
+  testId?: string;
+  full?: boolean;
+}) {
+  return (
+    <div role="group" aria-label={label} data-testid={testId} className={cx('no-scrollbar flex max-w-full gap-1 overflow-x-auto rounded-2xl bg-surface-2 p-1', full && 'w-full')}>
+      {options.map((o) => {
+        const on = o.value === value;
+        return (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={on}
+            data-testid={o.testId}
+            onClick={() => onChange(o.value)}
+            className={cx(
+              'press flex min-h-11 flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-[0.9375rem] font-semibold',
+              on ? 'bg-surface text-soft-fg shadow-1 ring-1 ring-line' : 'text-ink-2 hover:text-ink',
+            )}
+          >
+            {o.icon && <o.icon size={18} aria-hidden="true" />}
+            <span className="whitespace-nowrap">{o.label}</span>
+            {on && <Check size={16} aria-hidden="true" className="-mr-1" />}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+export function Field({ label, hint, children, htmlFor }: { label: string; hint?: string; children: ReactNode; htmlFor?: string }) {
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={htmlFor} className="block text-[0.9375rem] font-semibold text-ink-2">
+        {label}
+      </label>
+      {children}
+      {hint && <p className="text-[0.875rem] text-ink-3">{hint}</p>}
+    </div>
+  );
+}
+
+export const TextInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(function TextInput(
+  { className, ...rest },
+  ref,
+) {
+  return (
+    <input
+      ref={ref}
+      className={cx(
+        'min-h-12 w-full rounded-2xl border border-line-strong bg-surface px-4 text-[1rem] text-ink outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-[color-mix(in_srgb,var(--t-primary)_18%,transparent)]',
+        className,
+      )}
+      {...rest}
+    />
+  );
+});
+
+export const TextArea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function TextArea(
+  { className, ...rest },
+  ref,
+) {
+  return (
+    <textarea
+      ref={ref}
+      className={cx(
+        'min-h-24 w-full resize-y rounded-2xl border border-line-strong bg-surface px-4 py-3 text-[1rem] leading-relaxed text-ink outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-[color-mix(in_srgb,var(--t-primary)_18%,transparent)]',
+        className,
+      )}
+      {...rest}
+    />
+  );
+});
+
+export function Switch({ checked, onChange, label, testId }: { checked: boolean; onChange: (v: boolean) => void; label: string; testId?: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      data-testid={testId}
+      onClick={() => onChange(!checked)}
+      className={cx('press relative h-8 w-[52px] shrink-0 rounded-full', checked ? 'bg-primary' : 'bg-line-strong')}
+    >
+      <span
+        className={cx(
+          'absolute top-1 h-6 w-6 rounded-full bg-white shadow-1 transition-[left] duration-150',
+          checked ? 'left-[24px]' : 'left-1',
+        )}
+      />
+    </button>
+  );
+}
+
+export function EmptyState({
+  icon: Icon,
+  title,
+  description,
+  action,
+  compact,
+}: {
+  icon: LucideIcon;
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  compact?: boolean;
+}) {
+  return (
+    <div className={cx('flex flex-col items-center text-center', compact ? 'py-6' : 'py-12')}>
+      <div className="mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-active text-soft-fg">
+        <Icon size={26} aria-hidden="true" />
+      </div>
+      <p className="text-[1.0625rem] font-semibold text-ink">{title}</p>
+      {description && <p className="mt-1 max-w-[280px] text-[0.9375rem] text-ink-3">{description}</p>}
+      {action && <div className="mt-4">{action}</div>}
+    </div>
+  );
+}
+
+export function Badge({ tone = 'soft', children, className }: { tone?: 'soft' | 'success' | 'warning' | 'danger' | 'neutral' | 'ai'; children: ReactNode; className?: string }) {
+  const map = {
+    soft: 'bg-active text-soft-fg',
+    success: 'bg-success-soft text-success',
+    warning: 'bg-warning-soft text-warning',
+    danger: 'bg-danger-soft text-danger',
+    neutral: 'bg-surface-3 text-ink-2',
+    ai: 'bg-ai-soft text-ai',
+  } as const;
+  return (
+    <span className={cx('inline-flex min-h-6 shrink-0 items-center rounded-full px-2.5 text-[0.8125rem] font-semibold', map[tone], className)}>
+      {children}
+    </span>
+  );
+}
+
+export function PageTitle({ title, sub, actions, back }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; back?: ReactNode }) {
+  return (
+    <div className="mb-4 flex items-start gap-2 lg:mb-6">
+      {back}
+      <div className="min-w-0 flex-1">
+        <h1 className="text-[1.625rem] font-bold leading-tight tracking-[-0.01em] text-ink lg:text-[1.875rem]">{title}</h1>
+        {sub && <p className="mt-1 text-[0.9375rem] text-ink-3">{sub}</p>}
+      </div>
+      {actions && <div className="-mr-2 flex shrink-0 items-center">{actions}</div>}
+    </div>
+  );
+}

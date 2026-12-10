@@ -1,0 +1,328 @@
+@import 'tailwindcss';
+
+/*
+ * DASOM OS 디자인 토큰
+ * 3계층: --t-* (테마, themes.ts에서 생성) / --n-* (중립, 테마 무관) / --s-* (의미색, 테마 무관)
+ */
+
+:root {
+  --n-surface: #ffffff;
+  --n-surface-2: #f6f5f8;
+  --n-surface-3: #efedf2;
+  --n-text: #1e1c23;
+  --n-text-2: #504c59;
+  --n-text-3: #6f6a78;
+  --n-border: #ebe8ef;
+  --n-border-strong: #d9d5e0;
+  --n-backdrop: rgba(24, 20, 32, 0.42);
+
+  --s-success: #1f7a4a;
+  --s-success-soft: #e5f4eb;
+  --s-warning: #9a5d07;
+  --s-warning-soft: #fcf0dc;
+  --s-danger: #c43434;
+  --s-danger-soft: #fdeceb;
+  --s-info: #2763c4;
+  --s-info-soft: #e7effc;
+  /* AI 고정 시그니처 (테마와 무관) */
+  --s-ai: #6243d4;
+  --s-ai-2: #8b6ee8;
+  --s-ai-soft: #efebfd;
+
+  --elev-1: 0 1px 2px rgba(35, 25, 55, 0.04), 0 2px 10px rgba(60, 40, 90, 0.05);
+  --elev-2: 0 2px 6px rgba(35, 25, 55, 0.06), 0 10px 30px rgba(60, 40, 90, 0.09);
+  --elev-3: 0 12px 48px rgba(30, 20, 50, 0.18);
+
+  --header-h: 0px;
+  --bottom-nav-h: 0px;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-hover: 160ms;
+  --dur-overlay: 220ms;
+  font-size: 16px;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    font-size: 17px;
+  }
+}
+
+/* 모바일·태블릿: 하단 메뉴 높이 (PC는 사이드바라 0) */
+@media (max-width: 1023.98px) {
+  :root {
+    --bottom-nav-h: 68px;
+  }
+}
+
+html[data-font='sm'] {
+  font-size: 15px;
+}
+html[data-font='lg'] {
+  font-size: 18px;
+}
+@media (min-width: 1024px) {
+  html[data-font='sm'] {
+    font-size: 16px;
+  }
+  html[data-font='lg'] {
+    font-size: 19px;
+  }
+}
+
+@theme inline {
+  --font-sans: 'Noto Sans KR Variable', 'Noto Sans KR', sans-serif;
+  --color-canvas: var(--t-canvas);
+  --color-surface: var(--n-surface);
+  --color-surface-2: var(--n-surface-2);
+  --color-surface-3: var(--n-surface-3);
+  --color-ink: var(--n-text);
+  --color-ink-2: var(--n-text-2);
+  --color-ink-3: var(--n-text-3);
+  --color-line: var(--n-border);
+  --color-line-strong: var(--n-border-strong);
+
+  --color-primary: var(--t-primary);
+  --color-primary-fg: var(--t-primary-fg);
+  --color-secondary: var(--t-secondary);
+  --color-accent: var(--t-accent);
+  --color-highlight: var(--t-highlight);
+  --color-soft: var(--t-soft);
+  --color-soft-fg: var(--t-soft-fg);
+  --color-active: var(--t-active-bg);
+
+  --color-shell: var(--t-shell);
+  --color-shell-fg: var(--t-shell-fg);
+  --color-shell-muted: var(--t-shell-muted);
+  --color-shell-label: var(--t-shell-label);
+  --color-shell-active: var(--t-shell-active-bg);
+  --color-shell-active-fg: var(--t-shell-active-fg);
+  --color-shell-icon-active: var(--t-shell-icon-active);
+  --color-shell-border: var(--t-shell-border);
+
+  --color-success: var(--s-success);
+  --color-success-soft: var(--s-success-soft);
+  --color-warning: var(--s-warning);
+  --color-warning-soft: var(--s-warning-soft);
+  --color-danger: var(--s-danger);
+  --color-danger-soft: var(--s-danger-soft);
+  --color-info: var(--s-info);
+  --color-info-soft: var(--s-info-soft);
+  --color-ai: var(--s-ai);
+  --color-ai-2: var(--s-ai-2);
+  --color-ai-soft: var(--s-ai-soft);
+
+  --shadow-1: var(--elev-1);
+  --shadow-2: var(--elev-2);
+  --shadow-3: var(--elev-3);
+}
+
+@layer base {
+  * {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html {
+    background: var(--t-canvas);
+    color: var(--n-text);
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    font-family: var(--font-sans);
+    font-weight: 400;
+    line-height: 1.5;
+    word-break: keep-all;
+    overflow-wrap: break-word;
+    background: var(--t-canvas);
+    min-height: 100dvh;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--n-text-3);
+    opacity: 1;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--t-primary);
+    outline-offset: 2px;
+    border-radius: 10px;
+  }
+}
+
+@utility tnum {
+  font-variant-numeric: tabular-nums;
+}
+@utility break-any {
+  overflow-wrap: anywhere;
+}
+
+@layer components {
+  /* 인터랙션 피드백: hover(포인터 기기) + pressed(터치) */
+  .press {
+    transition:
+      transform var(--dur-hover) var(--ease-out),
+      background-color var(--dur-hover) var(--ease-out),
+      box-shadow var(--dur-hover) var(--ease-out),
+      color var(--dur-hover) var(--ease-out),
+      border-color var(--dur-hover) var(--ease-out);
+  }
+  .press:active {
+    transform: scale(0.98);
+  }
+  @media (hover: hover) {
+    .lift:hover {
+      transform: translateY(-1px);
+      box-shadow: var(--shadow-2);
+    }
+  }
+}
+
+/* 오버레이 애니메이션 */
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+@keyframes drawer-in-left {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes check-pop {
+  0% {
+    transform: scale(0.6);
+  }
+  60% {
+    transform: scale(1.12);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes skeleton {
+  0% {
+    background-position: -200px 0;
+  }
+  100% {
+    background-position: calc(200px + 100%) 0;
+  }
+}
+
+@utility anim-fade {
+  animation: fade-in var(--dur-overlay) var(--ease-out) both;
+}
+@utility anim-sheet {
+  animation: sheet-up var(--dur-overlay) var(--ease-out) both;
+}
+@utility anim-drawer {
+  animation: drawer-in-left var(--dur-overlay) var(--ease-out) both;
+}
+@utility anim-dialog {
+  animation: dialog-in var(--dur-overlay) var(--ease-out) both;
+}
+@utility anim-toast {
+  animation: toast-in 180ms var(--ease-out) both;
+}
+@utility anim-check {
+  animation: check-pop 220ms var(--ease-out) both;
+}
+@layer components {
+  .skeleton {
+    background: linear-gradient(90deg, var(--n-surface-3) 0px, #f7f6f9 60px, var(--n-surface-3) 120px);
+    background-size: 200px 100%;
+    animation: skeleton 1.2s linear infinite;
+    border-radius: 12px;
+  }
+}
+
+/* 화면 움직임 설정: 줄이기 / 시스템 설정 따름 */
+html[data-motion='reduce'] *,
+html[data-motion='reduce'] *::before,
+html[data-motion='reduce'] *::after {
+  animation-duration: 1ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 1ms !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-motion='system'] *,
+  html[data-motion='system'] *::before,
+  html[data-motion='system'] *::after {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* 스크롤바 숨김(가로 칩 영역) */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@utility safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+@utility safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+body.scroll-locked {
+  overflow: hidden;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
