@@ -1,9 +1,9 @@
 'use client';
-import { Suspense, useEffect, type ReactNode } from 'react';
+import { Suspense, useEffect, useMemo, type ReactNode } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { CloudOff, RefreshCw } from 'lucide-react';
-import { bootPrefs, ensureData, NOT_CONFIGURED, setBootPreset } from '@/lib/boot';
-import type { PresetBusiness } from '@/lib/preset';
+import { bootPrefs, ensureData, NOT_CONFIGURED } from '@/lib/boot';
 import { useIsDesktop, useMounted, useRenderContext } from '@/lib/hooks';
 import { usePrefs } from '@/lib/prefs';
 import { useData } from '@/lib/store';
@@ -52,7 +52,7 @@ function DataGate({ children }: { children: ReactNode }) {
         <EmptyState
           icon={CloudOff}
           title="서버 연결 설정이 필요해요"
-          description="실제 데이터를 저장하려면 Supabase 연결 정보를 먼저 설정해야 해요. 그 전에는 데모로 둘러볼 수 있어요."
+          description="실제 데이터를 저장하려면 Supabase 연결 정보를 먼저 설정해야 해요. (DEMO가 꺼져 있어 둘러보기도 쓸 수 없어요)"
           action={
             <Link href="/login" className="press inline-flex min-h-12 items-center rounded-2xl bg-primary px-5 font-semibold text-primary-fg">
               로그인 화면으로
@@ -75,6 +75,35 @@ function DataGate({ children }: { children: ReactNode }) {
     );
   }
   return <>{children}</>;
+}
+
+/**
+ * 사업체 상세 화면을 미리 받아 둔다.
+ * 링크가 화면에 보여야 자동으로 미리 불러오는데, 모바일 홈에서는 사업체 목록이 화면 아래에 있어
+ * 사업체 화면에 처음 들어가자마자 누르면 서버 응답을 기다리게 된다. 데이터가 준비되면 한가할 때 받아 둔다.
+ */
+function PrefetchBusinessPages() {
+  const router = useRouter();
+  const status = useData((s) => s.status);
+  const businesses = useData((s) => s.businesses);
+  const key = useMemo(
+    () =>
+      businesses
+        .filter((b) => !b.deleted_at)
+        .map((b) => b.id)
+        .join(','),
+    [businesses],
+  );
+  useEffect(() => {
+    if (status !== 'ready' || !key) return;
+    const run = () => {
+      for (const id of key.split(',').slice(0, 20)) router.prefetch(`/businesses/${id}`, { kind: 'full' });
+    };
+    const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number };
+    if (w.requestIdleCallback) w.requestIdleCallback(run, { timeout: 1500 });
+    else window.setTimeout(run, 300);
+  }, [status, key, router]);
+  return null;
 }
 
 function AppFrame({ children, inFrame }: { children: ReactNode; inFrame: boolean }) {
@@ -103,6 +132,7 @@ function AppFrame({ children, inFrame }: { children: ReactNode; inFrame: boolean
       <SettingsSheet />
       <GlobalEditors />
       <Toasts />
+      <PrefetchBusinessPages />
       {inFrame && (
         <Suspense fallback={null}>
           <FrameBridge />
@@ -112,17 +142,7 @@ function AppFrame({ children, inFrame }: { children: ReactNode; inFrame: boolean
   );
 }
 
-export function AppShell({
-  children,
-  preset,
-  presetCustom,
-}: {
-  children: ReactNode;
-  preset?: PresetBusiness[];
-  presetCustom?: boolean;
-}) {
-  // 데이터 연결(ensureData) 전에 프리셋을 넘겨 둔다. 같은 값을 여러 번 넣어도 결과는 같다.
-  setBootPreset(preset, presetCustom);
+export function AppShell({ children }: { children: ReactNode }) {
   const mounted = useMounted();
   const ctx = useRenderContext();
   const isDesktop = useIsDesktop();

@@ -81,12 +81,15 @@ export function adoptPresetNames(snap: DataSnapshot, preset: readonly PresetBusi
     const holders = placeholderNames(p.slot).map(nameKey);
     const b = alive.find((x) => holders.includes(nameKey(x.name)));
     if (!b) continue;
-    const legacy = LEGACY_NAMES.find((l) => l.slot === p.slot && nameKey(l.name) === nameKey(b.name));
+    // 지금 이름이 어느 기본값(예전 가상 이름 또는 자리표시 이름)인지 — 그 기본 아이콘·색일 때만 바꾼다
+    const base =
+      LEGACY_NAMES.find((l) => l.slot === p.slot && nameKey(l.name) === nameKey(b.name)) ??
+      PRESET_FALLBACK.find((f) => f.slot === p.slot && nameKey(f.name) === nameKey(b.name));
     b.name = p.name;
     if (placeholderShortNames(p.slot).includes(b.short_name)) b.short_name = p.short_name;
-    // 아이콘·색은 각각 예전 기본값 그대로일 때만 바꾼다(사용자가 고른 값은 유지)
-    if (legacy && b.icon === legacy.icon) b.icon = p.icon;
-    if (legacy && b.color === legacy.color) b.color = p.color;
+    // 아이콘·색은 각각 기본값 그대로일 때만 바꾼다(사용자가 고른 값은 유지)
+    if (base && b.icon === base.icon) b.icon = p.icon;
+    if (base && b.color === base.color) b.color = p.color;
     if (p.ax_url && !b.external_ax_url) b.external_ax_url = p.ax_url;
     b.version = (b.version ?? 1) + 1;
     b.updated_at = now;

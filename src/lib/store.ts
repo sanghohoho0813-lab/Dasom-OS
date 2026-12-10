@@ -136,6 +136,19 @@ async function swapRepo(r: Repository) {
   await initData(r);
 }
 
+/**
+ * DEMO 저장소를 새 설정(서버에서 늦게 도착한 사업체 이름 프리셋)으로 다시 연결한다.
+ * 같은 체험·같은 기록이므로 화면을 비우거나 편집기를 닫지 않고 조용히 바꾼다.
+ */
+export async function rebindDemoRepo(): Promise<void> {
+  if (repo?.mode !== 'demo' || !repoFactory) return;
+  await Promise.all([...queues.values()].map((p) => p.catch(() => undefined)));
+  const next = repoFactory();
+  if ((next.experience ?? null) !== (repo?.experience ?? null)) return; // 그사이 체험이 바뀌었으면 그쪽 흐름에 맡김
+  repo = next;
+  await refreshData();
+}
+
 /** DEMO 체험 전환: 상대 체험의 기록은 건드리지 않는다 */
 export async function switchDemoExperience(write: () => void): Promise<void> {
   if (repo?.mode !== 'demo' || !repoFactory) return;

@@ -96,7 +96,7 @@ export default function BusinessesPage() {
               const s = sub(b);
               return (
                 <li key={b.id} className="flex items-stretch" data-testid="biz-row">
-                  <Link href={`/businesses/${b.id}`} className="tap flex min-w-0 flex-1 items-center gap-3.5 pl-4 sm:pl-5">
+                  <Link href={`/businesses/${b.id}`} prefetch className="tap flex min-w-0 flex-1 items-center gap-3.5 pl-4 sm:pl-5">
                     <BizIcon biz={b} />
                     <span className="row-line-target flex min-h-[76px] min-w-0 flex-1 flex-col justify-center py-3 pr-2">
                       <span className="flex min-w-0 items-center gap-2">

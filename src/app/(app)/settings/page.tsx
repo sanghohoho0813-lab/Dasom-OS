@@ -12,7 +12,7 @@ import { useData, resetDemo, snapshotForExport, switchDemoExperience, undoDemoRe
 import { writeExperience } from '@/lib/repo/demo';
 import type { DemoExperience } from '@/lib/repo/demoSeed';
 import { getSupabase } from '@/lib/supabase/client';
-import { isSupabaseConfigured } from '@/lib/supabase/env';
+import { isSupabaseConfigured, shouldAutoDemo } from '@/lib/supabase/env';
 import { toast } from '@/lib/toast';
 import { ScreenSettings } from '@/components/shell/ScreenSettings';
 import { ConfirmButton } from '@/components/ui/ConfirmButton';
@@ -283,9 +283,17 @@ export default function SettingsPage() {
       </Section>
 
       <Section id="s-account" title="계정" icon={LogOut}>
-        <Button variant="outline" icon={LogOut} block onClick={() => void signOut()} data-testid="sign-out">
-          {mode === 'demo' ? '데모 종료하고 로그인 화면으로' : '로그아웃'}
-        </Button>
+        {shouldAutoDemo() ? (
+          // 서버 미연결: 로그인할 곳이 없으므로 '데모 종료' 대신 현재 저장 위치를 그대로 알린다
+          <p className="text-[0.9375rem] leading-relaxed text-ink-2" data-testid="account-local-only">
+            아직 서버(Supabase)가 연결되지 않아 기록은 <span className="font-semibold text-ink">이 브라우저에만</span> 저장돼요. 서버를 연결하면
+            로그인해서 여러 기기에서 같은 기록을 쓸 수 있어요.
+          </p>
+        ) : (
+          <Button variant="outline" icon={LogOut} block onClick={() => void signOut()} data-testid="sign-out">
+            {mode === 'demo' ? '데모 종료하고 로그인 화면으로' : '로그아웃'}
+          </Button>
+        )}
       </Section>
 
       <p className="pb-4 text-center text-[0.8125rem] text-ink-3">DASOM OS {APP_VERSION} · 개발 미래AI랩</p>

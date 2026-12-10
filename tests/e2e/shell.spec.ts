@@ -2,17 +2,62 @@ import { expect, test } from '@playwright/test';
 import { enterDemo, isMobileProject, noHorizontalOverflow } from './helpers';
 import { NAV_ITEMS } from '../../src/lib/nav';
 
-test('로그인 없이 접속하면 로그인 화면으로, DEMO 둘러보기로 진입', async ({ page }) => {
+test('서버 미연결 배포: 주소로 처음 들어가면 로그인·설정 안내 없이 바로 DEMO 홈(기본 체험)', async ({ page }) => {
+  // 쿠키·저장 기록이 없는 첫 방문
+  await page.goto('/');
+  await expect(page.getByTestId('home')).toBeVisible();
+  await expect(page).not.toHaveURL(/\/login/);
+  await expect(page.getByTestId('login-page')).toHaveCount(0);
+  await expect(page.getByText('서버 연결이 아직 설정되지 않았어요')).toHaveCount(0);
+  await expect(page.getByText('서버 연결 설정이 필요해요')).toHaveCount(0);
+  const badge = page.locator('[data-testid=mode-badge]:visible').first();
+  await expect(badge).toContainText('DEMO');
+  await expect(badge).toHaveAttribute('data-experience', 'basic');
+  // 예전 로그인 주소나 다른 화면 주소로 바로 들어와도 같은 DEMO로
+  await page.goto('/login');
+  await expect(page.getByTestId('home')).toBeVisible();
+  expect(new URL(page.url()).pathname).toBe('/');
   await page.goto('/tasks');
-  await expect(page).toHaveURL(/\/login/);
-  await expect(page.getByTestId('login-page')).toBeVisible();
-  // 서버 미설정(테스트 환경) → 설정 필요 안내. 공개 회원가입 링크·버튼은 어디에도 없음
-  await expect(page.getByTestId('login-not-configured')).toBeVisible();
+  await expect(page.getByTestId('tasks-page')).toBeVisible();
+  // 공개 회원가입 링크·버튼은 어디에도 없음
   await expect(page.getByRole('link', { name: /회원가입|가입하기/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: /회원가입|가입하기/ })).toHaveCount(0);
-  await page.getByTestId('demo-enter').click();
-  await expect(page.getByTestId('home')).toBeVisible();
-  await expect(page.locator('[data-testid=mode-badge]:visible').first()).toContainText('DEMO');
+  // 설정: 로그인할 곳이 없으니 '데모 종료' 대신 저장 위치 안내
+  await page.goto('/settings');
+  await expect(page.getByTestId('account-local-only')).toContainText('이 브라우저에만');
+  await expect(page.getByTestId('sign-out')).toHaveCount(0);
+});
+
+test('화면 전환은 서버 응답을 기다리지 않는다: 서버가 2초 늦어도 메뉴·사업체 상세가 1초 안에 열림', async ({ page }, info) => {
+  // 배포 서버가 멀면(한국↔해외) 요청마다 수백 ms가 걸린다. 탭할 때 그 화면을 서버에서 다시 받아야 한다면
+  // 그만큼 멈춘 것처럼 보인다(2차에서 실제로 생긴 문제). 탭하는 동안 그 화면의 서버 응답을 2초 늦춰도
+  // 미리 불러온 화면으로 1초 안에 떠야 한다.
+  let watching: string | null = null;
+  await page.route('**/*', async (route) => {
+    const r = route.request();
+    if (watching && r.headers()['rsc'] === '1' && new URL(r.url()).pathname === watching) {
+      await new Promise((res) => setTimeout(res, 2000));
+    }
+    await route.continue().catch(() => undefined);
+  });
+  await enterDemo(page, '/');
+  await page.waitForLoadState('networkidle');
+  const mobile = isMobileProject(info);
+  const nav = async (dest: string, click: () => Promise<void>, sel: string) => {
+    await page.waitForLoadState('networkidle');
+    watching = dest;
+    await click();
+    await expect(page.getByTestId(sel), `${dest} 화면이 서버 응답을 기다림`).toBeVisible({ timeout: 1000 });
+    watching = null;
+  };
+  const menu = (id: string) => () => page.getByTestId(mobile ? `bottom-${id}` : `sidebar-link-${id}`).click();
+  await nav('/tasks', menu('tasks'), 'tasks-page');
+  await nav('/calendar', menu('calendar'), 'calendar-page');
+  await nav('/businesses', menu('businesses'), 'businesses-page');
+  const bizLink = page.getByTestId('biz-row').first().locator('a').first();
+  const bizPath = new URL((await bizLink.getAttribute('href'))!, page.url()).pathname;
+  await nav(bizPath, () => bizLink.click(), 'business-detail');
+  await nav('/', menu('home'), 'home');
 });
 
 test('상단 시계: 한국 시간 YYYY.MM.DD (요일) HH:mm:ss, 1초마다 갱신, 항상 보임', async ({ page }) => {

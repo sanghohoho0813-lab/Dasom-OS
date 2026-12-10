@@ -62,6 +62,7 @@
   - DEMO는 브라우저 localStorage에 저장한다.
   - LIVE는 Supabase(RLS)에 저장한다.
   - 두 데이터는 절대 섞지 않는다. 예시 업무·일정·메모는 LIVE에 넣지 않는다(LIVE 경로는 시드 생성기를 쓰지 않음, 단위 테스트로 검사).
+  - Supabase가 연결되지 않은 배포(+DEMO 허용)는 로그인 화면 없이 DEMO로 바로 연다(D36). 서버가 연결되면 로그인 화면이 나온다.
 - **DEMO 체험 2가지** (2차)
   - `기본 체험`(사업체 5곳만)과 `예시 데이터`를 따로 저장한다: `dasom:demo:v2:basic`, `dasom:demo:v2:sample`, 선택은 `dasom:demo:experience`.
   - 예전 기록 `dasom:demo:v1`은 읽기만 한다. 고치거나 지우지 않는다(한 번만 예시 데이터로 복사).
@@ -87,6 +88,9 @@
 - page.tsx에서는 임의의 named export를 할 수 없다.
 - 'use client' 모듈의 상수를 서버 컴포넌트에서 import하면 안 된다(`lib/bootScript.ts` 분리 이유).
 - `@layer` 밖에 둔 CSS는 Tailwind 유틸리티를 덮어쓴다.
+- `(app)` 레이아웃·화면에서 `cookies()`·`headers()`를 읽지 않는다. 읽으면 모든 화면이 서버 렌더링이 되어
+  메뉴를 누를 때마다 서버 왕복이 생긴다(2차에서 실제로 0.5초 이상 멈춤, D37). 비공개 값은 `/api/preset`처럼 별도 경로로 받는다.
+  단위 테스트(`tests/unit/access.test.ts`)와 E2E(서버 2초 지연에도 1초 안에 화면 전환)로 검사한다.
 
 ## 5. 명령
 

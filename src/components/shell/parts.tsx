@@ -129,6 +129,7 @@ export function NavList({ onNavigate, variant }: { onNavigate?: (href: string) =
                 <li key={b.id}>
                   <Link
                     href={href}
+                    prefetch
                     onClick={(e) => {
                       if (onNavigate) {
                         e.preventDefault();

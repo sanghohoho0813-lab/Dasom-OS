@@ -237,6 +237,14 @@ describe('예전 체험 기록(v1) 보존·이전', () => {
     adoptPresetNames(dup, TEST_PRESET);
     expect(dup.businesses[1].name).toBe(PRESET_FALLBACK[1].name);
   });
+  it('자리표시 이름으로 먼저 열린 DEMO에 프리셋이 늦게 도착하면 아이콘·색도 기본값일 때만 따라간다', () => {
+    const custom = parsePreset(JSON.stringify([{ name: '시험 사업체 일', icon: 'building', color: 'indigo' }, { name: '시험 사업체 이', icon: 'building', color: 'indigo' }])).list;
+    const s = buildBasicSeed(PRESET_FALLBACK);
+    s.businesses[1].color = 'green'; // 사용자가 바꾼 색
+    adoptPresetNames(s, custom);
+    expect(s.businesses[0]).toMatchObject({ name: '시험 사업체 일', icon: 'building', color: 'indigo' });
+    expect(s.businesses[1]).toMatchObject({ name: '시험 사업체 이', icon: 'building', color: 'green' });
+  });
 });
 
 describe('실제 운영 첫 등록(LIVE)', () => {

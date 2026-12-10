@@ -9,7 +9,8 @@
 import { useState } from 'react';
 import { Check, Plus } from 'lucide-react';
 import { registerPresetBusinesses, setDisplayName } from '@/lib/actions';
-import { getBootPreset } from '@/lib/boot';
+import { usePreset } from '@/lib/boot';
+import type { PresetBusiness } from '@/lib/preset';
 import { BUSINESS_STATUS_LABEL } from '@/lib/domain';
 import { useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
@@ -17,8 +18,25 @@ import { BizIcon } from './biz/visual';
 import { Button, cx, TextInput } from './ui/primitives';
 
 export function Onboarding() {
+  const ready = usePreset((s) => s.ready);
+  const list = usePreset((s) => s.list);
+  if (!ready) {
+    return (
+      <section className="rounded-[20px] bg-surface p-5 shadow-1 sm:p-6" aria-busy="true" aria-label="사업체 목록을 불러오는 중" data-testid="onboarding-loading">
+        <div className="skeleton h-7 w-64" />
+        <div className="mt-5 space-y-2">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <div key={i} className="skeleton h-12" />
+          ))}
+        </div>
+      </section>
+    );
+  }
+  return <OnboardingForm preset={list} />;
+}
+
+function OnboardingForm({ preset }: { preset: readonly PresetBusiness[] }) {
   const profileName = useData((s) => s.profile.display_name);
-  const preset = getBootPreset();
   const [name, setName] = useState(profileName ?? '');
   const [rows, setRows] = useState(() => preset.map((p) => ({ slot: p.slot, name: p.name, selected: true })));
   const [busy, setBusy] = useState(false);

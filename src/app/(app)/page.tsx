@@ -83,7 +83,7 @@ function BizLine({ b, milestones, tasks, today, simple }: { b: Business; milesto
         : '열린 업무 없음';
   return (
     <li className="flex items-stretch">
-      <Link href={`/businesses/${b.id}`} className="tap flex min-w-0 flex-1 items-center gap-3 pl-4 sm:pl-5" data-testid="home-biz-row">
+      <Link href={`/businesses/${b.id}`} prefetch className="tap flex min-w-0 flex-1 items-center gap-3 pl-4 sm:pl-5" data-testid="home-biz-row">
         <BizIcon biz={b} size="sm" />
         <span className="row-line-target flex min-h-[64px] min-w-0 flex-1 flex-col justify-center py-2.5 pr-2">
           <span className="truncate text-[1rem] font-semibold text-ink">{b.name}</span>
