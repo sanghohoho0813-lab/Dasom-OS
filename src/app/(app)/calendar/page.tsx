@@ -7,7 +7,7 @@
  */
 import { Suspense, useMemo } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { CalendarPlus, ChevronLeft, ChevronRight, ListChecks } from 'lucide-react';
+import { CalendarPlus, ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   WEEKDAYS_KO,
   addDays,
@@ -26,9 +26,9 @@ import { useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
 import type { Business } from '@/lib/types';
 import { BIZ_COLORS } from '@/components/biz/visual';
-import { EventRow, TaskRow } from '@/components/items';
+import { EventRow, RowList, TaskRow } from '@/components/items';
 import { Fab } from '@/components/ui/Fab';
-import { Button, Card, cx, EmptyState, IconButton, PageTitle } from '@/components/ui/primitives';
+import { Button, Card, cx, IconButton, PageTitle } from '@/components/ui/primitives';
 
 const MON_FIRST = [1, 2, 3, 4, 5, 6, 0];
 
@@ -215,33 +215,33 @@ function CalendarInner() {
             </button>
           </div>
           {dayEvents.length === 0 && dayTasks.length === 0 ? (
-            <Card className="px-4">
-              <EmptyState compact icon={ListChecks} title="이 날은 일정과 마감 업무가 없어요" />
-            </Card>
+            <p className="px-1 py-2 text-[1rem] text-ink-3" data-testid="day-empty">
+              이 날은 일정과 마감 업무가 없어요
+            </p>
           ) : (
             <div className="space-y-4">
               {dayEvents.length > 0 && (
-                <Card className="px-4 sm:px-5">
-                  <ul className="divide-y divide-line" aria-label="일정">
+                <Card className="overflow-hidden">
+                  <RowList label="일정">
                     {dayEvents.map((o) => (
                       <li key={`${o.event.id}:${o.date}`}>
                         <EventRow ev={o.event} date={o.date} />
                       </li>
                     ))}
-                  </ul>
+                  </RowList>
                 </Card>
               )}
               {dayTasks.length > 0 && (
                 <div>
                   <h3 className="mb-1.5 px-1 text-[0.9375rem] font-bold text-ink-2">이 날 마감 업무</h3>
-                  <Card className="px-4 sm:px-5">
-                    <ul className="divide-y divide-line">
+                  <Card className="overflow-hidden">
+                    <RowList>
                       {dayTasks.map((t) => (
                         <li key={t.id}>
                           <TaskRow task={t} />
                         </li>
                       ))}
-                    </ul>
+                    </RowList>
                   </Card>
                 </div>
               )}

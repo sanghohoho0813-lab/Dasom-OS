@@ -85,23 +85,30 @@ test('AI 우선순위·누락 점검: 근거 표시, 데이터 바뀌면 결과�
   await expect(page.getByTestId('ai-panel').getByTestId('ai-item').first()).not.toContainText(firstTitle);
   await page.getByTestId('overlay-close').click();
   await page.goto('/');
-  await page.getByTestId('ai-followup-open').click();
+  // 홈의 'AI 브리핑' 한 곳에서 세 기능(탭)으로 들어간다
+  await page.getByTestId('ai-briefing-open').click();
+  await page.getByTestId('ai-tab-followup').click();
   await expect(page.getByTestId('ai-panel').getByTestId('ai-result')).toHaveAttribute('data-action', 'ai.followup_check');
   await expect(page.getByTestId('ai-panel').getByTestId('ai-item').first()).toBeVisible();
 });
 
 test('데이터가 없으면 AI가 부족하다고 안내 (결과를 지어내지 않음)', async ({ page }) => {
   await enterDemo(page);
-  // 모든 열린 업무·일정 삭제 대신: 빈 DEMO 저장소로 교체
+  // 모든 열린 업무·일정 삭제 대신: 예시 DEMO 저장소의 업무·일정을 비움
   await page.evaluate(() => {
-    const raw = JSON.parse(localStorage.getItem('dasom:demo:v1')!);
+    const raw = JSON.parse(localStorage.getItem('dasom:demo:v2:sample')!);
     raw.tasks = [];
     raw.events = [];
-    localStorage.setItem('dasom:demo:v1', JSON.stringify(raw));
+    localStorage.setItem('dasom:demo:v2:sample', JSON.stringify(raw));
   });
   await page.reload();
-  await expect(page.getByTestId('ai-card-headline')).toContainText('등록하면');
+  // 데이터가 없으면 홈에 AI 카드를 띄우지 않되, 'AI 브리핑' 진입 경로는 남긴다
+  await expect(page.getByTestId('ai-card')).toHaveCount(0);
   await page.getByTestId('ai-briefing-open').click();
   await expect(page.getByTestId('ai-insufficient')).toBeVisible();
   await expect(page.getByTestId('ai-item')).toHaveCount(0);
+  for (const tab of ['ai-tab-priority', 'ai-tab-followup']) {
+    await page.getByTestId(tab).click();
+    await expect(page.getByTestId('ai-panel').getByTestId('ai-item')).toHaveCount(0);
+  }
 });

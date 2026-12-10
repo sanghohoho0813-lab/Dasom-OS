@@ -6,15 +6,16 @@
  */
 
 :root {
+  /* 중립색: 흰색·아이보리 계열(테마 무관). 테두리보다 여백과 면으로 구분한다 */
   --n-surface: #ffffff;
-  --n-surface-2: #f6f5f8;
-  --n-surface-3: #efedf2;
-  --n-text: #1e1c23;
-  --n-text-2: #504c59;
-  --n-text-3: #6f6a78;
-  --n-border: #ebe8ef;
-  --n-border-strong: #d9d5e0;
-  --n-backdrop: rgba(24, 20, 32, 0.42);
+  --n-surface-2: #f5f4f1;
+  --n-surface-3: #ecebe7;
+  --n-text: #1c1b20;
+  --n-text-2: #4c4a52;
+  --n-text-3: #6b6871;
+  --n-border: #edebe7;
+  --n-border-strong: #d9d6d0;
+  --n-backdrop: rgba(22, 20, 28, 0.4);
 
   --s-success: #1f7a4a;
   --s-success-soft: #e5f4eb;
@@ -29,9 +30,10 @@
   --s-ai-2: #8b6ee8;
   --s-ai-soft: #efebfd;
 
-  --elev-1: 0 1px 2px rgba(35, 25, 55, 0.04), 0 2px 10px rgba(60, 40, 90, 0.05);
-  --elev-2: 0 2px 6px rgba(35, 25, 55, 0.06), 0 10px 30px rgba(60, 40, 90, 0.09);
-  --elev-3: 0 12px 48px rgba(30, 20, 50, 0.18);
+  /* 그림자는 아주 약하게: 카드는 면 대비로, 떠 있는 요소(시트·메뉴)만 그림자 */
+  --elev-1: 0 1px 2px rgba(28, 24, 36, 0.04);
+  --elev-2: 0 6px 20px rgba(28, 24, 36, 0.08);
+  --elev-3: 0 16px 48px rgba(28, 24, 36, 0.16);
 
   --header-h: 0px;
   --bottom-nav-h: 0px;
@@ -182,6 +184,23 @@ html[data-font='lg'] {
   .press:active {
     transform: scale(0.98);
   }
+  /* 목록 행: 누르는 동안 면이 살짝 어두워진다(크기는 그대로) */
+  .tap {
+    transition: background-color var(--dur-hover) var(--ease-out);
+  }
+  .tap:active {
+    background-color: var(--n-surface-2);
+  }
+  @media (hover: hover) {
+    .tap:hover {
+      background-color: var(--n-surface-2);
+    }
+  }
+  /* 목록 구분선: 내용 시작 위치부터(아이콘·체크 영역은 비움) */
+  .list-inset > li + li > .row-line,
+  .list-inset > li + li .row-line-target {
+    border-top: 1px solid var(--n-border);
+  }
   @media (hover: hover) {
     .lift:hover {
       transform: translateY(-1px);
@@ -273,9 +292,23 @@ html[data-font='lg'] {
 @utility anim-check {
   animation: check-pop 220ms var(--ease-out) both;
 }
+@keyframes row-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+/* 새로 생긴 항목·펼쳐지는 입력칸 */
+@utility anim-in {
+  animation: row-in 200ms var(--ease-out) both;
+}
 @layer components {
   .skeleton {
-    background: linear-gradient(90deg, var(--n-surface-3) 0px, #f7f6f9 60px, var(--n-surface-3) 120px);
+    background: linear-gradient(90deg, var(--n-surface-3) 0px, #f6f5f2 60px, var(--n-surface-3) 120px);
     background-size: 200px 100%;
     animation: skeleton 1.2s linear infinite;
     border-radius: 12px;

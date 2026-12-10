@@ -1,7 +1,7 @@
 'use client';
 /** 입력 화면 공통 선택 컨트롤 — 업무·일정·메모 편집기가 같은 컨트롤을 사용 */
 import { useId } from 'react';
-import { CalendarDays } from 'lucide-react';
+import { Building2, CalendarDays, type LucideIcon } from 'lucide-react';
 import { addDays, formatShortDate } from '@/lib/dates';
 import { alive, sortBusinesses } from '@/lib/domain';
 import { useToday } from '@/lib/hooks';
@@ -17,8 +17,8 @@ export interface Owner {
 
 const chipBase =
   'press inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-[0.9375rem] font-semibold whitespace-nowrap';
-const chipOn = 'bg-primary text-primary-fg shadow-1';
-const chipOff = 'bg-surface text-ink-2 ring-1 ring-line hover:bg-surface-2';
+const chipOn = 'bg-primary text-primary-fg';
+const chipOff = 'bg-surface-2 text-ink-2 hover:bg-surface-3';
 
 export function Label({ children, htmlFor, id }: { children: React.ReactNode; htmlFor?: string; id?: string }) {
   return (
@@ -28,15 +28,38 @@ export function Label({ children, htmlFor, id }: { children: React.ReactNode; ht
   );
 }
 
+/** 아이콘으로 시작하는 한 줄 선택 영역 (입력 시트를 가볍게: 제목 라벨 대신 아이콘 + 화면 읽기용 이름) */
+export function IconRow({ icon: Icon, labelId, label, children }: { icon: LucideIcon; labelId: string; label: string; children: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-2.5">
+      <span className="grid h-11 w-6 shrink-0 place-items-center text-ink-3" aria-hidden="true">
+        <Icon size={19} />
+      </span>
+      <span id={labelId} className="sr-only">
+        {label}
+      </span>
+      <div className="min-w-0 flex-1">{children}</div>
+    </div>
+  );
+}
+
 /** 사업체 / 개인 / 공통 구분 */
-export function OwnerPicker({ value, onChange, testId = 'owner-picker' }: { value: Owner; onChange: (v: Owner) => void; testId?: string }) {
+export function OwnerPicker({
+  value,
+  onChange,
+  testId = 'owner-picker',
+  compact,
+}: {
+  value: Owner;
+  onChange: (v: Owner) => void;
+  testId?: string;
+  compact?: boolean;
+}) {
   const businesses = useData((s) => s.businesses);
   const list = sortBusinesses(alive(businesses).filter((b) => b.status !== 'inactive' || b.id === value.business_id));
   const lid = useId();
   const isOn = (o: Owner) => (o.business_id ? value.business_id === o.business_id : !value.business_id && (value.scope ?? 'personal') === o.scope);
-  return (
-    <div>
-      <Label id={lid}>구분</Label>
+  const chips = (
       <div role="radiogroup" aria-labelledby={lid} data-testid={testId} className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
         {list.map((b) => {
           const on = isOn({ business_id: b.id, scope: null });
@@ -71,6 +94,18 @@ export function OwnerPicker({ value, onChange, testId = 'owner-picker' }: { valu
           );
         })}
       </div>
+  );
+  if (compact) {
+    return (
+      <IconRow icon={Building2} labelId={lid} label="구분 (사업체·개인·공통)">
+        {chips}
+      </IconRow>
+    );
+  }
+  return (
+    <div>
+      <Label id={lid}>구분</Label>
+      {chips}
     </div>
   );
 }
@@ -82,34 +117,36 @@ export function DateQuick({
   onChange,
   allowNone = true,
   testId,
+  compact,
 }: {
   label: string;
   value: string | null;
   onChange: (v: string | null) => void;
   allowNone?: boolean;
   testId?: string;
+  /** 아이콘 줄 형태. '없음' 대신 선택한 날짜를 다시 누르면 해제 */
+  compact?: boolean;
 }) {
   const today = useToday();
   const tomorrow = addDays(today, 1);
   const inputId = useId();
   const lid = useId();
   const custom = value && value !== today && value !== tomorrow;
-  return (
-    <div data-testid={testId}>
-      <Label id={lid}>{label}</Label>
+  const pick = (v: string) => onChange(compact && allowNone && value === v ? null : v);
+  const group = (
       <div role="group" aria-labelledby={lid} className="flex flex-wrap items-center gap-2">
-        {allowNone && (
+        {allowNone && !compact && (
           <button type="button" aria-pressed={!value} onClick={() => onChange(null)} className={cx(chipBase, !value ? chipOn : chipOff)}>
             없음
           </button>
         )}
-        <button type="button" aria-pressed={value === today} onClick={() => onChange(today)} className={cx(chipBase, value === today ? chipOn : chipOff)}>
+        <button type="button" aria-pressed={value === today} onClick={() => pick(today)} className={cx(chipBase, value === today ? chipOn : chipOff)}>
           오늘
         </button>
         <button
           type="button"
           aria-pressed={value === tomorrow}
-          onClick={() => onChange(tomorrow)}
+          onClick={() => pick(tomorrow)}
           className={cx(chipBase, value === tomorrow ? chipOn : chipOff)}
         >
           내일
@@ -126,7 +163,26 @@ export function DateQuick({
             aria-label={`${label} 날짜 선택`}
           />
         </label>
+        {compact && allowNone && value && (
+          <button type="button" onClick={() => onChange(null)} className="press min-h-11 rounded-full px-2 text-[0.875rem] font-medium text-ink-3 hover:text-ink-2">
+            지우기
+          </button>
+        )}
       </div>
+  );
+  if (compact) {
+    return (
+      <div data-testid={testId}>
+        <IconRow icon={CalendarDays} labelId={lid} label={label}>
+          {group}
+        </IconRow>
+      </div>
+    );
+  }
+  return (
+    <div data-testid={testId}>
+      <Label id={lid}>{label}</Label>
+      {group}
     </div>
   );
 }
@@ -152,7 +208,7 @@ export function DateInput({
         value={value ?? ''}
         data-testid={testId}
         onChange={(e) => onChange(e.target.value || null)}
-        className="min-h-12 w-full rounded-2xl border border-line-strong bg-surface px-4 text-[1rem] text-ink outline-none focus:border-primary"
+        className="min-h-12 w-full rounded-2xl border border-transparent bg-surface-2 px-4 text-[1rem] text-ink outline-none focus:border-primary focus:bg-surface"
       />
     </div>
   );
@@ -179,7 +235,7 @@ export function TimeInput({
         value={value ?? ''}
         data-testid={testId}
         onChange={(e) => onChange(e.target.value || null)}
-        className="min-h-12 w-full rounded-2xl border border-line-strong bg-surface px-4 text-[1rem] text-ink outline-none focus:border-primary"
+        className="min-h-12 w-full rounded-2xl border border-transparent bg-surface-2 px-4 text-[1rem] text-ink outline-none focus:border-primary focus:bg-surface"
       />
     </div>
   );
@@ -191,17 +247,18 @@ export function ChoiceRow<T extends string | number>({
   options,
   onChange,
   testId,
+  icon,
 }: {
   label: string;
   value: T;
   options: { value: T; label: string }[];
   onChange: (v: T) => void;
   testId?: string;
+  /** 있으면 라벨 대신 아이콘 줄 형태 */
+  icon?: LucideIcon;
 }) {
   const lid = useId();
-  return (
-    <div>
-      <Label id={lid}>{label}</Label>
+  const group = (
       <div role="radiogroup" aria-labelledby={lid} data-testid={testId} className="flex flex-wrap gap-2">
         {options.map((o) => {
           const on = o.value === value;
@@ -219,6 +276,18 @@ export function ChoiceRow<T extends string | number>({
           );
         })}
       </div>
+  );
+  if (icon) {
+    return (
+      <IconRow icon={icon} labelId={lid} label={label}>
+        {group}
+      </IconRow>
+    );
+  }
+  return (
+    <div>
+      <Label id={lid}>{label}</Label>
+      {group}
     </div>
   );
 }

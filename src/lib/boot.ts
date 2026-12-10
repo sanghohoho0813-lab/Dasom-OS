@@ -5,8 +5,9 @@
  * - LIVE: Supabase 로그인 세션 + 허용 계정. 서버 DB 저장, 기기 간 동기화.
  */
 import { adoptServerPrefs, bindServerSave, loadPrefs } from './prefs';
-import { initData, refreshData, saveProfile, useData } from './store';
-import { createDemoRepo } from './repo/demo';
+import { initData, refreshData, saveProfile, setRepoFactory, useData } from './store';
+import { createDemoRepo, readExperience } from './repo/demo';
+import { PRESET_FALLBACK, type PresetBusiness } from './preset';
 import { createSupabaseRepo } from './repo/supabase';
 import { getSupabase } from './supabase/client';
 import { MODE_COOKIE, isDemoEnabled, isSupabaseConfigured } from './supabase/env';
@@ -31,12 +32,26 @@ export function bootPrefs(): AppMode {
 
 let dataStarted = false;
 
+/** 서버(환경변수)에서 받은 사업체 프리셋. 없으면 자리표시 이름 */
+let bootPreset: readonly PresetBusiness[] = PRESET_FALLBACK;
+let bootPresetCustom = false;
+export function setBootPreset(list: readonly PresetBusiness[] | null | undefined, custom = false) {
+  if (list && list.length) {
+    bootPreset = list;
+    bootPresetCustom = custom;
+  }
+}
+export const getBootPreset = () => bootPreset;
+export const isBootPresetCustom = () => bootPresetCustom;
+
 export function ensureData() {
   if (dataStarted) return;
   dataStarted = true;
   const mode = bootPrefs();
   if (mode === 'demo') {
-    void initData(createDemoRepo());
+    const make = () => createDemoRepo({ experience: readExperience(), preset: bootPreset });
+    setRepoFactory(make);
+    void initData(make());
     return;
   }
   if (!isSupabaseConfigured()) {

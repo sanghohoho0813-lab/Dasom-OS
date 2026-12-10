@@ -1,21 +1,93 @@
 'use client';
 import Link from 'next/link';
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { ChevronRight, Database, Download, FileSpreadsheet, LogOut, RotateCcw, Smartphone, Sparkles, Trash2, UserRound } from 'lucide-react';
+import { ChevronRight, Database, Download, FileSpreadsheet, FlaskConical, LogOut, RotateCcw, Smartphone, Sparkles, Trash2, UserRound } from 'lucide-react';
 import { setDisplayName } from '@/lib/actions';
 import { APP_VERSION } from '@/lib/version';
 import { AI_ACTIONS } from '@/lib/ai';
 import { setDemoCookie } from '@/lib/boot';
 import { relativeTime, todayKst } from '@/lib/dates';
 import { alive, STATUS_LABEL } from '@/lib/domain';
-import { useData, resetDemo, snapshotForExport } from '@/lib/store';
+import { useData, resetDemo, snapshotForExport, switchDemoExperience, undoDemoReset } from '@/lib/store';
+import { writeExperience } from '@/lib/repo/demo';
+import type { DemoExperience } from '@/lib/repo/demoSeed';
 import { getSupabase } from '@/lib/supabase/client';
 import { isSupabaseConfigured } from '@/lib/supabase/env';
 import { toast } from '@/lib/toast';
 import { ScreenSettings } from '@/components/shell/ScreenSettings';
 import { ConfirmButton } from '@/components/ui/ConfirmButton';
-import { Button, Card, PageTitle, TextInput } from '@/components/ui/primitives';
+import { Button, Card, PageTitle, Segmented, TextInput } from '@/components/ui/primitives';
+
+const EXP_LABEL: Record<DemoExperience, string> = { basic: '기본 체험', sample: '예시 데이터' };
+/** 받침에 맞는 조사 (기본 체험으로/을, 예시 데이터로/를) */
+const EXP_RO: Record<DemoExperience, string> = { basic: '기본 체험으로', sample: '예시 데이터로' };
+const EXP_EUL: Record<DemoExperience, string> = { basic: '기본 체험을', sample: '예시 데이터를' };
+const EXP_DESC: Record<DemoExperience, string> = {
+  basic: '사업체 5곳만 있는 깨끗한 상태예요. 업무·일정·메모를 직접 넣어 보며 써 보세요.',
+  sample: '세무사 미팅·법인 설립·OEM 미팅 같은 예시 업무가 들어 있어요. 실제 진행 현황이 아니에요.',
+};
+
+function DemoExperienceSection() {
+  const exp = useData((s) => s.experience) ?? 'basic';
+  const [busy, setBusy] = useState(false);
+  return (
+    <section aria-labelledby="s-demo" className="scroll-mt-24" id="s-demo-wrap" data-testid="demo-experience-section">
+      <div className="mb-2.5 flex items-center gap-2 px-1">
+        <FlaskConical size={19} className="text-soft-fg" aria-hidden="true" />
+        <h2 id="s-demo" className="scroll-mt-28 text-[1.125rem] font-bold text-ink">
+          체험 데이터
+        </h2>
+      </div>
+      <p className="-mt-1 mb-2.5 px-1 text-[0.875rem] text-ink-3">이 브라우저에만 저장되고 실제 운영 데이터와 섞이지 않아요.</p>
+      <Card className="space-y-4 p-4 sm:p-5">
+        <Segmented<DemoExperience>
+          label="체험 데이터 선택"
+          testId="demo-experience"
+          full
+          value={exp}
+          onChange={async (v) => {
+            if (v === exp || busy) return;
+            setBusy(true);
+            await switchDemoExperience(() => writeExperience(v));
+            setBusy(false);
+            toast(`${EXP_RO[v]} 바꿨어요. ${EXP_LABEL[exp]} 기록은 그대로 남아 있어요.`);
+          }}
+          options={[
+            { value: 'basic', label: EXP_LABEL.basic, testId: 'demo-exp-basic' },
+            { value: 'sample', label: EXP_LABEL.sample, testId: 'demo-exp-sample' },
+          ]}
+        />
+        <p className="text-[0.9375rem] leading-relaxed text-ink-2" data-testid="demo-exp-desc">
+          {EXP_DESC[exp]}
+        </p>
+        <p className="text-[0.875rem] text-ink-3">두 체험의 기록은 따로 저장돼요. 바꿔도 서로 지워지지 않아요.</p>
+        <ConfirmButton
+          label={`${EXP_LABEL[exp]} 처음 상태로`}
+          confirmLabel="한 번 더 누르면 초기화돼요"
+          icon={RotateCcw}
+          variant="outline"
+          block
+          testId="demo-reset"
+          onConfirm={async () => {
+            if (!(await resetDemo())) return;
+            toast(`${EXP_EUL[exp]} 처음 상태로 되돌렸어요.`, {
+              duration: 8000,
+              action: {
+                label: '되돌리기',
+                onClick: () => {
+                  void undoDemoReset().then((ok) => ok && toast('초기화 전으로 되돌렸어요.'));
+                },
+              },
+            });
+          }}
+        />
+        <p className="text-[0.8125rem] text-ink-3">
+          지금 체험만 처음 상태({exp === 'basic' ? '사업체 5곳, 업무 0건' : '사업체 5곳 + 예시'})로 돌아가요. 다른 체험과 실제 데이터는 그대로이고, 직전 기록은 백업해 두어 바로 되돌릴 수 있어요.
+        </p>
+      </Card>
+    </section>
+  );
+}
 
 
 function Section({ id, title, icon: Icon, children, desc }: { id: string; title: string; icon: typeof UserRound; children: React.ReactNode; desc?: string }) {
@@ -53,8 +125,8 @@ function csvCell(v: unknown) {
 }
 
 export default function SettingsPage() {
-  const router = useRouter();
   const mode = useData((s) => s.mode);
+  const experience = useData((s) => s.experience);
   const profileName = useData((s) => s.profile.display_name);
   const lastSyncedAt = useData((s) => s.lastSyncedAt);
   const businesses = useData((s) => s.businesses);
@@ -130,6 +202,8 @@ export default function SettingsPage() {
         </form>
       </Section>
 
+      {mode === 'demo' && <DemoExperienceSection />}
+
       <Section id="s-screen" title="화면" icon={Smartphone} desc="PC와 모바일 모두 같은 설정을 사용해요. 기기 보기는 이 기기에만 저장돼요.">
         <ScreenSettings />
       </Section>
@@ -156,8 +230,8 @@ export default function SettingsPage() {
           <div className="rounded-2xl bg-surface-2 p-4" data-testid="data-mode">
             {mode === 'demo' ? (
               <>
-                <p className="text-[1rem] font-bold text-warning">DEMO · 가상 데이터</p>
-                <p className="mt-1 text-[0.9375rem] text-ink-2">이 브라우저에만 저장되는 둘러보기용 데이터예요. 실제 운영 데이터와 섞이지 않아요.</p>
+                <p className="text-[1rem] font-bold text-warning">DEMO · {EXP_LABEL[experience ?? 'basic']}</p>
+                <p className="mt-1 text-[0.9375rem] text-ink-2">이 브라우저에만 저장되는 체험용 데이터예요. 실제 운영 데이터와 섞이지 않아요.</p>
               </>
             ) : (
               <>
@@ -182,21 +256,6 @@ export default function SettingsPage() {
             <span className="flex-1 text-[1rem] font-semibold text-ink">휴지통 · 삭제한 항목 복구</span>
             <ChevronRight size={18} className="text-ink-3" aria-hidden="true" />
           </Link>
-          {mode === 'demo' && (
-            <ConfirmButton
-              label="데모 데이터 처음 상태로"
-              confirmLabel="한 번 더 누르면 초기화돼요"
-              icon={RotateCcw}
-              variant="outline"
-              block
-              testId="demo-reset"
-              onConfirm={async () => {
-                await resetDemo();
-                toast('데모 데이터를 처음 상태로 되돌렸어요.');
-                router.push('/');
-              }}
-            />
-          )}
           <p className="text-[0.8125rem] text-ink-3">
             사업체 {alive(businesses).length}곳 · 계좌·인증서 비밀번호 같은 인증정보는 저장하지 마세요.
           </p>

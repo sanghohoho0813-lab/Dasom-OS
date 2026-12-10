@@ -58,7 +58,12 @@ test('사업체: 신설법인 추가 → 4단계 + 법인설립시스템 링크,
   await expect(ms).toHaveCount(4);
   await expect(ms.nth(0)).toContainText('설립 준비');
   await expect(ms.nth(3)).toContainText('운영 준비');
-  await expect(page.getByTestId('milestones')).toContainText('실제 등기·사업자등록이 진행되지는 않아요');
+  // 기록용 안내는 신설법인 요약 카드에 한 번 표시 (단계 목록과 중복 표시하지 않음)
+  const summary = page.getByTestId('newcorp-summary');
+  await expect(summary).toContainText('실제 등기·사업자등록이 진행되지는 않아요');
+  await expect(page.getByTestId('newcorp-current')).toContainText('설립 준비');
+  await expect(page.getByTestId('startbiz-link')).toHaveAttribute('href', /^https:\/\/www\.startbiz\.go\.kr\/?$/);
+  await expect(page.getByTestId('startbiz-link')).toHaveAttribute('target', '_blank');
   const link = page.getByTestId('link-item').filter({ hasText: '온라인 법인설립시스템' });
   await expect(link).toHaveAttribute('href', /^https:\/\/www\.startbiz\.go\.kr\/?$/);
   await expect(link).toHaveAttribute('target', '_blank');
@@ -66,6 +71,9 @@ test('사업체: 신설법인 추가 → 4단계 + 법인설립시스템 링크,
   await expect(ms.nth(0).getByTestId('milestone-status')).toHaveText(/진행 중/);
   await ms.nth(0).getByTestId('milestone-status').click();
   await expect(ms.nth(0).getByTestId('milestone-status')).toHaveText(/완료/);
+  // 진행 표시는 사용자가 바꾼 단계 상태만으로 계산
+  await expect(page.getByTestId('newcorp-current')).toContainText('법인 등기');
+  await expect(page.getByTestId('newcorp-progress')).toContainText('1/4');
   // 등록번호 등은 자동 생성하지 않음
   await expect(page.getByTestId('basic-info')).toContainText('입력된 정보가 없어요');
 });
@@ -78,10 +86,10 @@ test('사업체: 기존 AX 시스템 링크(사용자 설정), 위험한 주소 
   await page.getByTestId('biz-save').click();
   await expect(toastEl(page)).toContainText('링크 주소를 확인해 주세요');
   await page.getByTestId('biz-ax').fill('ax.example.com/login');
-  await page.getByTestId('biz-name').fill('가온테크 (이름 변경)');
+  await page.getByTestId('biz-name').fill('운영 사업체 A (이름 변경)');
   await page.getByTestId('biz-save').click();
   await expect(page.getByTestId('business-editor')).toBeHidden();
-  await expect(page.getByTestId('biz-title')).toHaveText('가온테크 (이름 변경)');
+  await expect(page.getByTestId('biz-title')).toHaveText('운영 사업체 A (이름 변경)');
   const ax = page.getByTestId('ax-link');
   await expect(ax).toHaveAttribute('href', 'https://ax.example.com/login');
   await expect(ax).toHaveAttribute('rel', /noopener/);
@@ -98,13 +106,13 @@ test('사업체: 기존 AX 시스템 링크(사용자 설정), 위험한 주소 
 
 test('사업체 보관(비활성) → 기본 목록에서 숨김, 보관됨 목록에 표시', async ({ page }) => {
   await enterDemo(page, '/businesses');
-  await page.getByTestId('biz-row').filter({ hasText: '뷰티 신설법인' }).locator('a').first().click();
+  await page.getByTestId('biz-row').filter({ hasText: '화장품 신설법인' }).locator('a').first().click();
   await page.getByTestId('biz-edit').click();
   await page.getByRole('button', { name: '보관하기' }).click();
   await page.goto('/businesses');
-  await expect(page.getByTestId('biz-row').filter({ hasText: '뷰티 신설법인' })).toHaveCount(0);
+  await expect(page.getByTestId('biz-row').filter({ hasText: '화장품 신설법인' })).toHaveCount(0);
   await page.getByTestId('biz-filter').getByRole('button', { name: /보관됨/ }).click();
-  await expect(page.getByTestId('biz-row').filter({ hasText: '뷰티 신설법인' })).toBeVisible();
+  await expect(page.getByTestId('biz-row').filter({ hasText: '화장품 신설법인' })).toBeVisible();
 });
 
 test('메모: 빠른 작성 → 업무로 전환', async ({ page }) => {

@@ -1,14 +1,16 @@
 'use client';
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { ArrowDown, ArrowUp, Building2, ChevronRight, ExternalLink, Plus, User } from 'lucide-react';
+import { ArrowDown, ArrowUp, Building2, ChevronRight, Plus, User } from 'lucide-react';
 import { moveBusiness } from '@/lib/actions';
-import { alive, businessProgress, isOpen, nextTaskOf, safeUrl, sortBusinesses } from '@/lib/domain';
+import { alive, businessProgress, isOpen, nextTaskOf, sortBusinesses } from '@/lib/domain';
 import { useToday } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
 import type { Business } from '@/lib/types';
 import { BizIcon, StatusPill } from '@/components/biz/visual';
+import { AxLink } from '@/components/biz/AxLink';
+import { RowList } from '@/components/items';
 import { Button, Card, cx, EmptyState, IconButton, PageTitle, Segmented } from '@/components/ui/primitives';
 
 type Filter = 'all' | 'operating' | 'preparing' | 'inactive';
@@ -38,16 +40,22 @@ export default function BusinessesPage() {
     const open = alive(tasks).filter((t) => t.business_id === b.id && isOpen(t)).length;
     const next = nextTaskOf(tasks, b.id, today);
     if (b.status === 'preparing' && prog.total > 0) {
-      return { line1: `${prog.done}/${prog.total} 단계 완료${prog.current ? ` · 지금: ${prog.current.title}` : ''}`, pct: prog.pct, open };
+      return {
+        line1: prog.current ? `지금 ${prog.current.title} · ${prog.done}/${prog.total} 단계 완료` : `설립 단계 모두 완료 · ${prog.done}/${prog.total}`,
+        pct: prog.pct,
+        done: prog.done,
+        total: prog.total,
+        open,
+      };
     }
-    return { line1: next ? `다음: ${next.title}` : '열린 업무 없음', pct: null as number | null, open };
+    return { line1: next ? `다음: ${next.title}` : '열린 업무 없음', pct: null as number | null, done: 0, total: 0, open };
   };
 
   return (
     <div data-testid="businesses-page">
       <PageTitle
         title="사업체"
-        sub="사업체별 진행 상황과 다음 할 일"
+        sub={list.some((b) => b.external_ax_url) ? 'AX ↗ 버튼은 외부 AX 시스템을 새 창으로 열어요' : '사업체별 진행 상황과 다음 할 일'}
         actions={
           <div className="flex items-center gap-1.5">
             {filter === 'all' && list.length > 1 && (
@@ -83,64 +91,57 @@ export default function BusinessesPage() {
         </Card>
       ) : (
         <Card className="overflow-hidden">
-          <ul className="divide-y divide-line">
+          <RowList>
             {list.map((b, idx) => {
               const s = sub(b);
               return (
-                <li key={b.id} className="flex items-center" data-testid="biz-row">
-                  <Link href={`/businesses/${b.id}`} className="press flex min-h-[76px] min-w-0 flex-1 items-center gap-3 px-4 py-3 hover:bg-surface-2 sm:px-5">
+                <li key={b.id} className="flex items-stretch" data-testid="biz-row">
+                  <Link href={`/businesses/${b.id}`} className="tap flex min-w-0 flex-1 items-center gap-3.5 pl-4 sm:pl-5">
                     <BizIcon biz={b} />
-                    <span className="min-w-0 flex-1">
-                      <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <span className="row-line-target flex min-h-[76px] min-w-0 flex-1 flex-col justify-center py-3 pr-2">
+                      <span className="flex min-w-0 items-center gap-2">
                         <span className="truncate text-[1.0625rem] font-bold text-ink">{b.name}</span>
-                        <StatusPill status={b.status} />
+                        {b.status !== 'operating' && <StatusPill status={b.status} />}
                       </span>
-                      <span className="mt-0.5 block truncate text-[0.875rem] text-ink-2">{s.line1}</span>
+                      <span className="mt-0.5 block truncate text-[0.875rem] text-ink-3">{s.line1}</span>
                       {s.pct !== null && (
-                        <span className="mt-1.5 block h-1.5 w-full max-w-[220px] overflow-hidden rounded-full bg-surface-3" aria-hidden="true">
-                          <span className="block h-full rounded-full bg-primary" style={{ width: `${s.pct}%` }} />
+                        <span className="mt-2 flex max-w-[240px] gap-1" aria-hidden="true">
+                          {Array.from({ length: s.total }).map((_, i) => (
+                            <span key={i} className={cx('h-1.5 flex-1 rounded-full', i < s.done ? 'bg-primary' : 'bg-surface-3')} />
+                          ))}
                         </span>
                       )}
                     </span>
+                  </Link>
+                  <span className="row-line-target flex shrink-0 items-center gap-1 pr-3 sm:pr-4">
                     {!reorder && (
                       <>
-                        <span className="tnum hidden shrink-0 text-[0.875rem] text-ink-3 sm:inline">열린 업무 {s.open}</span>
-                        <ChevronRight size={19} className="shrink-0 text-ink-3" aria-hidden="true" />
+                        <span className="tnum hidden pr-1 text-[0.875rem] text-ink-3 sm:inline">열린 업무 {s.open}</span>
+                        <AxLink biz={b} testId="biz-ax" />
+                        <ChevronRight size={19} className="text-ink-3" aria-hidden="true" />
                       </>
                     )}
-                  </Link>
-                  {!reorder && safeUrl(b.external_ax_url) && (
-                    <a
-                      href={safeUrl(b.external_ax_url)!}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="press mr-2 grid h-11 w-11 shrink-0 place-items-center rounded-full text-ink-2 hover:bg-surface-2"
-                      aria-label={`${b.name} AX 시스템 열기 (새 창)`}
-                      title="AX 시스템 열기"
-                    >
-                      <ExternalLink size={19} aria-hidden="true" />
-                    </a>
-                  )}
-                  {reorder && (
-                    <span className="mr-2 flex shrink-0">
-                      <IconButton icon={ArrowUp} label={`${b.name} 위로`} disabled={idx === 0} onClick={() => void moveBusiness(b.id, -1)} className="disabled:opacity-30" />
-                      <IconButton icon={ArrowDown} label={`${b.name} 아래로`} disabled={idx === list.length - 1} onClick={() => void moveBusiness(b.id, 1)} className="disabled:opacity-30" />
-                    </span>
-                  )}
+                    {reorder && (
+                      <>
+                        <IconButton icon={ArrowUp} label={`${b.name} 위로`} disabled={idx === 0} onClick={() => void moveBusiness(b.id, -1)} className="disabled:opacity-30" />
+                        <IconButton icon={ArrowDown} label={`${b.name} 아래로`} disabled={idx === list.length - 1} onClick={() => void moveBusiness(b.id, 1)} className="disabled:opacity-30" />
+                      </>
+                    )}
+                  </span>
                 </li>
               );
             })}
-          </ul>
+          </RowList>
         </Card>
       )}
 
       {filter === 'all' && (
         <Link
           href="/tasks?biz=personal"
-          className={cx('press mt-4 flex min-h-16 items-center gap-3 rounded-[22px] bg-surface px-4 shadow-1 hover:bg-surface-2 sm:px-5')}
+          className={cx('tap mt-3 flex min-h-16 items-center gap-3.5 rounded-[20px] bg-surface px-4 shadow-1 sm:px-5')}
           data-testid="personal-row"
         >
-          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-surface-3 text-ink-2">
+          <span className="grid h-11 w-11 place-items-center rounded-2xl bg-surface-2 text-ink-2">
             <User size={22} aria-hidden="true" />
           </span>
           <span className="min-w-0 flex-1">

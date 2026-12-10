@@ -1,11 +1,13 @@
 'use client';
 /**
  * 홈 — 10초 안에 오늘 핵심 업무 파악
- * 순서: 인사·날짜 → (있을 때만) 마감 지난 업무 → 요약 3가지 → 빠른 추가 → 우선 업무 3건 → 회신 확인 → 사업체 → 이번 주 일정
+ * 순서: 날짜·인사·핵심 숫자 → (있을 때만) 마감 지난 업무 → 먼저 할 일 3건(+바로 추가)
+ *       → (있을 때만) 회신 대기 → 이번 주 일정 → 내 사업체
+ * 빈 상태는 카드를 반복하지 않고 한 줄로 안내한다. PC는 2단(왼쪽 업무, 오른쪽 사업체).
  */
 import Link from 'next/link';
 import { useMemo } from 'react';
-import { AlertCircle, CalendarDays, ChevronRight, ClipboardCheck, Reply, ScanSearch, Sparkles, SquareCheckBig } from 'lucide-react';
+import { AlertCircle, ChevronRight, Sparkles } from 'lucide-react';
 import { runTodayBriefing } from '@/lib/ai';
 import { formatKDate, kstParts } from '@/lib/dates';
 import {
@@ -13,10 +15,10 @@ import {
   businessProgress,
   nextTaskOf,
   overdueTasks,
+  rankTasks,
   remainingWeekEvents,
   sortBusinesses,
   todayTasks,
-  topPriorities,
   waitingNeedingCheck,
   waitingTasks,
 } from '@/lib/domain';
@@ -24,13 +26,15 @@ import { useNow, useToday } from '@/lib/hooks';
 import { usePrefs } from '@/lib/prefs';
 import { useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
-import { BizIcon, StatusPill } from '@/components/biz/visual';
-import { EventRow, TaskRow } from '@/components/items';
+import type { Business, Milestone, Task } from '@/lib/types';
+import { BizIcon } from '@/components/biz/visual';
+import { AxLink } from '@/components/biz/AxLink';
+import { EventRow, RowList, TaskRow } from '@/components/items';
 import { QuickAdd } from '@/components/QuickAdd';
 import { Onboarding } from '@/components/Onboarding';
-import { AIModeTag } from '@/components/editors/AIPanel';
+import { DemoNotice } from '@/components/DemoNotice';
 import { Fab } from '@/components/ui/Fab';
-import { Card, cx, EmptyState, SectionHeader } from '@/components/ui/primitives';
+import { Card, cx, SectionHeader } from '@/components/ui/primitives';
 
 function greeting(hour: number) {
   if (hour >= 5 && hour < 11) return '좋은 아침이에요';
@@ -39,35 +43,58 @@ function greeting(hour: number) {
   return '늦은 시간까지 수고 많으세요';
 }
 
-function Stat({
+function Metric({
   href,
   label,
   value,
   sub,
-  icon: Icon,
+  subTone = 'warning',
   testId,
-  big,
 }: {
   href: string;
   label: string;
   value: number;
   sub?: string;
-  icon: typeof SquareCheckBig;
+  subTone?: 'warning' | 'danger';
   testId: string;
-  big?: boolean;
 }) {
   return (
-    <Link href={href} className="press flex min-w-0 flex-1 flex-col gap-1 rounded-2xl px-2.5 py-3 hover:bg-white/50 sm:px-4" data-testid={testId}>
-      <span className="flex items-start gap-1 text-[0.875rem] font-semibold leading-tight text-soft-fg">
-        <Icon size={16} aria-hidden="true" className="mt-px hidden shrink-0 min-[400px]:block" />
-        <span>{label}</span>
-      </span>
-      <span className={cx('tnum font-bold leading-none text-ink', big ? 'text-[2.25rem]' : 'text-[1.875rem]')} data-testid={`${testId}-value`}>
+    <Link href={href} className="press tap flex min-w-0 flex-1 flex-col rounded-2xl px-3 py-2.5 lg:px-4" data-testid={testId}>
+      <span className="truncate text-[0.875rem] font-medium text-ink-3">{label}</span>
+      <span className="tnum mt-0.5 text-[1.75rem] font-bold leading-tight tracking-[-0.02em] text-ink" data-testid={`${testId}-value`}>
         {value}
-        <span className="ml-0.5 text-[1rem] font-semibold text-ink-2">건</span>
+        <span className="ml-0.5 text-[1rem] font-semibold text-ink-3">건</span>
       </span>
-      <span className="min-h-5 text-[0.8125rem] leading-snug text-ink-2">{sub ?? ''}</span>
+      <span className={cx('min-h-5 truncate text-[0.8125rem] font-semibold', subTone === 'danger' ? 'text-danger' : 'text-warning')}>{sub ?? ''}</span>
     </Link>
+  );
+}
+
+function BizLine({ b, milestones, tasks, today, simple }: { b: Business; milestones: Milestone[]; tasks: Task[]; today: string; simple: boolean }) {
+  const prog = businessProgress(milestones.filter((m) => m.business_id === b.id));
+  const next = nextTaskOf(tasks, b.id, today);
+  const sub =
+    b.status === 'preparing' && prog.total > 0
+      ? prog.current
+        ? `설립 준비 · 지금 ${prog.current.title} (${prog.done}/${prog.total})`
+        : `설립 단계 모두 완료 (${prog.done}/${prog.total})`
+      : next
+        ? `다음: ${next.title}`
+        : '열린 업무 없음';
+  return (
+    <li className="flex items-stretch">
+      <Link href={`/businesses/${b.id}`} className="tap flex min-w-0 flex-1 items-center gap-3 pl-4 sm:pl-5" data-testid="home-biz-row">
+        <BizIcon biz={b} size="sm" />
+        <span className="row-line-target flex min-h-[64px] min-w-0 flex-1 flex-col justify-center py-2.5 pr-2">
+          <span className="truncate text-[1rem] font-semibold text-ink">{b.name}</span>
+          {!simple && <span className="truncate text-[0.875rem] text-ink-3">{sub}</span>}
+        </span>
+      </Link>
+      <span className="row-line-target flex shrink-0 items-center gap-1 pr-3 sm:pr-4">
+        <AxLink biz={b} testId="home-biz-ax" />
+        <ChevronRight size={18} className="text-ink-3" aria-hidden="true" />
+      </span>
+    </li>
   );
 }
 
@@ -90,125 +117,164 @@ export default function HomePage() {
     const waiting = waitingTasks(live);
     const checks = waitingNeedingCheck(live, today);
     const week = remainingWeekEvents(events, today);
-    // 위 '마감 지난 업무'에 이미 보이는 업무는 우선 업무에서 반복하지 않는다
+    // 위 '마감 지난 업무'와 아래 '회신 대기'에 보이는 업무는 '먼저 할 일'에서 반복하지 않는다
     const shownOverdue = new Set(overdue.slice(0, 3).map((t) => t.id));
-    const priorities = topPriorities(live.filter((t) => !shownOverdue.has(t.id)), today, 3);
+    const ranked = rankTasks(
+      live.filter((t) => !shownOverdue.has(t.id) && t.status !== 'waiting'),
+      today,
+    );
+    const checkIds = new Set(checks.map((c) => c.task.id));
+    const waitingShown = [...checks.map((c) => c.task), ...waiting.filter((t) => !checkIds.has(t.id))];
     const bizList = sortBusinesses(alive(businesses).filter((b) => b.status !== 'inactive'));
     const briefing = runTodayBriefing({ tasks, events, businesses, milestones });
-    return { overdue, todays, waiting, checks, week, priorities, bizList, briefing };
+    const openCount = live.filter((t) => t.status !== 'done').length;
+    return { overdue, todays, waiting, checks, waitingShown, week, ranked, bizList, briefing, openCount };
   }, [tasks, events, businesses, milestones, today]);
 
   const hour = now ? kstParts(new Date(now)).hh : 9;
   const displayName = name?.trim();
   const showOnboarding = mode === 'live' && alive(businesses).length === 0;
+  const top = d.ranked.slice(0, 3);
+  const rest = d.ranked.length - top.length;
+  // 간편 보기에서도 확인이 필요한 회신(실제 위험)은 숨기지 않는다
+  const waitingList = simple ? d.checks.map((c) => c.task).slice(0, 3) : d.waitingShown.slice(0, 3);
 
   return (
-    <div className="space-y-6 lg:space-y-8" data-testid="home">
-      <header className="pt-1">
-        <p className="text-[0.9375rem] font-medium text-ink-3" data-testid="home-date">
-          {formatKDate(today, true)}
-        </p>
-        <h1 className="mt-1 text-[1.625rem] font-bold leading-tight tracking-[-0.01em] text-ink lg:text-[2rem]" data-testid="home-greeting">
-          {displayName ? `${displayName}님, ` : ''}
-          {greeting(hour)}
-        </h1>
+    <div className="space-y-7 lg:space-y-9" data-testid="home">
+      <DemoNotice />
+
+      <header className="flex flex-col gap-4 pt-1 lg:flex-row lg:items-end lg:justify-between">
+        <div className="min-w-0">
+          <p className="text-[0.9375rem] font-medium text-ink-3" data-testid="home-date">
+            {formatKDate(today, true)}
+          </p>
+          <h1 className="mt-1 text-[1.625rem] font-bold leading-tight tracking-[-0.02em] text-ink lg:text-[2rem]" data-testid="home-greeting">
+            {displayName ? `${displayName}님, ` : ''}
+            {greeting(hour)}
+          </h1>
+        </div>
+        <nav aria-label="오늘 요약" className="-mx-3 flex lg:mx-0 lg:w-[460px] lg:shrink-0" data-testid="home-summary">
+          <Metric
+            href="/tasks?filter=today"
+            label="오늘 할 일"
+            value={d.todays.length}
+            sub={d.overdue.length ? `마감 지남 ${d.overdue.length}` : undefined}
+            subTone="danger"
+            testId="stat-today"
+          />
+          <Metric
+            href="/tasks?status=waiting"
+            label="회신 대기"
+            value={d.waiting.length}
+            sub={d.checks.length ? `확인 필요 ${d.checks.length}` : undefined}
+            testId="stat-waiting"
+          />
+          <Metric href="/calendar?view=week" label="이번 주 일정" value={d.week.length} testId="stat-week" />
+        </nav>
       </header>
 
       {showOnboarding && <Onboarding />}
 
       {d.overdue.length > 0 && (
-        <section aria-labelledby="overdue-title" className="rounded-[22px] bg-danger-soft px-4 pb-2 pt-4 sm:px-5" data-testid="overdue-section">
-          <div className="flex items-center justify-between gap-2">
+        <section aria-labelledby="overdue-title" className="overflow-hidden rounded-[20px] bg-danger-soft" data-testid="overdue-section">
+          <div className="flex items-center justify-between gap-2 px-4 pt-3.5 sm:px-5">
             <h2 id="overdue-title" className="flex items-center gap-2 text-[1.0625rem] font-bold text-danger">
               <AlertCircle size={20} aria-hidden="true" />
               마감이 지난 업무 {d.overdue.length}건
             </h2>
             {d.overdue.length > 3 && (
-              <Link href="/tasks?filter=overdue" className="press inline-flex min-h-10 items-center rounded-xl px-2 text-[0.9375rem] font-semibold text-danger">
+              <Link href="/tasks?filter=overdue" className="press -mr-2 inline-flex min-h-11 items-center rounded-xl px-2 text-[0.9375rem] font-semibold text-danger">
                 모두 보기
                 <ChevronRight size={17} aria-hidden="true" />
               </Link>
             )}
           </div>
-          <ul className="divide-y divide-danger/10">
+          <RowList className="pb-1">
             {d.overdue.slice(0, 3).map((t) => (
               <li key={t.id}>
                 <TaskRow task={t} />
               </li>
             ))}
-          </ul>
+          </RowList>
         </section>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px] lg:gap-8">
-        <div className="min-w-0 space-y-6 lg:space-y-8">
-          <section aria-label="오늘 요약" className="rounded-[24px] bg-soft p-1.5 sm:p-2" data-testid="home-summary">
-            <div className="flex divide-x divide-[color-mix(in_srgb,var(--t-primary)_14%,transparent)]">
-              <Stat
-                href="/tasks?filter=today"
-                label="오늘 할 일"
-                value={d.todays.length}
-                sub={d.overdue.length ? `마감 지남 ${d.overdue.length}` : undefined}
-                icon={SquareCheckBig}
-                testId="stat-today"
-                big={simple}
-              />
-              <Stat
-                href="/tasks?status=waiting"
-                label="회신 대기"
-                value={d.waiting.length}
-                sub={d.checks.length ? `확인 필요 ${d.checks.length}` : undefined}
-                icon={Reply}
-                testId="stat-waiting"
-                big={simple}
-              />
-              <Stat
-                href="/calendar?view=week"
-                label="이번 주 일정"
-                value={d.week.length}
-                sub={d.week.length ? '일요일까지' : undefined}
-                icon={CalendarDays}
-                testId="stat-week"
-                big={simple}
-              />
-            </div>
-          </section>
-
-          <QuickAdd />
-
+      <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] lg:gap-8">
+        <div className="min-w-0 space-y-7 lg:space-y-9">
           <section aria-labelledby="prio-title" data-testid="priority-section">
-            <SectionHeader id="prio-title" title="오늘의 우선 업무" href="/tasks" />
-            <Card className="px-4 sm:px-5">
-              {d.priorities.length === 0 ? (
-                <EmptyState
-                  compact
-                  icon={ClipboardCheck}
-                  title="지금 급한 업무가 없어요"
-                  description="마감이 가깝거나 중요 표시한 업무가 생기면 여기에 최대 3건만 보여드려요."
-                />
+            <SectionHeader
+              id="prio-title"
+              title="먼저 할 일"
+              action={
+                <button
+                  type="button"
+                  onClick={() => ui.openAI('ai.today_briefing')}
+                  className="press -mr-2 ml-auto inline-flex min-h-11 items-center gap-1 rounded-full px-3 text-[0.9375rem] font-semibold text-ai hover:bg-ai-soft"
+                  data-testid="ai-briefing-open"
+                >
+                  <Sparkles size={17} aria-hidden="true" />
+                  AI 브리핑
+                </button>
+              }
+            />
+            <Card className="overflow-hidden">
+              {top.length === 0 ? (
+                <p className="px-4 pb-3 pt-4 text-[1rem] text-ink-2 sm:px-5" data-testid="today-empty">
+                  {d.openCount === 0 ? '아직 등록된 업무가 없어요. 제목만 적어도 바로 저장돼요.' : '지금 급한 업무는 없어요.'}
+                </p>
               ) : (
-                <ul className="divide-y divide-line">
-                  {d.priorities.map((p) => (
-                    <li key={p.task.id}>
+                <RowList>
+                  {top.map((p) => (
+                    <li key={p.task.id} className="anim-in">
                       <TaskRow task={p.task} reason={simple ? undefined : p.reasons.slice(0, 2).join(' · ')} large={simple} />
                     </li>
                   ))}
-                </ul>
+                </RowList>
+              )}
+              <QuickAdd variant="inline" />
+              {!d.briefing.insufficient && !simple && (
+                <button
+                  type="button"
+                  onClick={() => ui.openAI('ai.today_briefing')}
+                  className="tap flex min-h-12 w-full items-center gap-2.5 border-t border-line px-4 py-2.5 text-left sm:px-5"
+                  data-testid="ai-card"
+                >
+                  <Sparkles size={17} className="shrink-0 text-ai" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 truncate text-[0.9375rem] text-ink-2" data-testid="ai-card-headline">
+                    {d.briefing.headline}
+                  </span>
+                  <span className="shrink-0 text-[0.8125rem] text-ink-3">규칙 기반</span>
+                  <ChevronRight size={17} className="shrink-0 text-ink-3" aria-hidden="true" />
+                </button>
               )}
             </Card>
+            {rest > 0 && (
+              <Link href="/tasks" className="press mt-1.5 inline-flex min-h-11 items-center gap-0.5 rounded-xl px-1 text-[0.9375rem] font-semibold text-ink-2" data-testid="priority-more">
+                나머지 {rest}건 모두 보기
+                <ChevronRight size={17} aria-hidden="true" />
+              </Link>
+            )}
           </section>
 
-          {d.checks.length > 0 && (
-            <section aria-labelledby="wait-title" data-testid="waiting-check-section">
-              <SectionHeader id="wait-title" title={`회신 확인이 필요해요 ${d.checks.length}건`} href="/tasks?status=waiting" />
-              <Card className="px-4 sm:px-5">
-                <ul className="divide-y divide-line">
-                  {d.checks.slice(0, simple ? 2 : 3).map(({ task }) => (
-                    <li key={task.id}>
-                      <TaskRow task={task} />
+          {waitingList.length > 0 && (
+            <section aria-labelledby="wait-title" data-testid="waiting-section">
+              <SectionHeader
+                id="wait-title"
+                title={
+                  <>
+                    회신 기다리는 중 <span className="tnum text-ink-3">{d.waiting.length}</span>
+                  </>
+                }
+                href="/tasks?status=waiting"
+              />
+              <Card className="overflow-hidden">
+                <RowList>
+                  {waitingList.map((t) => (
+                    <li key={t.id}>
+                      <TaskRow task={t} />
                     </li>
                   ))}
-                </ul>
+                </RowList>
               </Card>
             </section>
           )}
@@ -216,123 +282,51 @@ export default function HomePage() {
           {!simple && (
             <section aria-labelledby="week-title" data-testid="week-section">
               <SectionHeader id="week-title" title="이번 주 일정" href="/calendar?view=week" />
-              <Card className="px-4 sm:px-5">
-                {d.week.length === 0 ? (
-                  <EmptyState
-                    compact
-                    icon={CalendarDays}
-                    title="남은 일정이 없어요"
-                    action={
-                      <button type="button" onClick={() => ui.newEvent()} className="press min-h-11 rounded-xl px-3 font-semibold text-soft-fg">
-                        일정 추가
-                      </button>
-                    }
-                  />
-                ) : (
-                  <ul className="divide-y divide-line">
+              {d.week.length === 0 ? (
+                <div className="flex items-center justify-between gap-3 px-1" data-testid="week-empty">
+                  <p className="text-[1rem] text-ink-3">이번 주 남은 일정이 없어요</p>
+                  <button type="button" onClick={() => ui.newEvent()} className="press min-h-11 shrink-0 rounded-xl px-3 text-[0.9375rem] font-semibold text-soft-fg hover:bg-surface">
+                    일정 추가
+                  </button>
+                </div>
+              ) : (
+                <Card className="overflow-hidden">
+                  <RowList>
                     {d.week.slice(0, 4).map((o) => (
                       <li key={`${o.event.id}:${o.date}`}>
                         <EventRow ev={o.event} date={o.date} showDate />
                       </li>
                     ))}
-                  </ul>
-                )}
-              </Card>
+                  </RowList>
+                </Card>
+              )}
             </section>
           )}
         </div>
 
-        <div className="min-w-0 space-y-6 lg:space-y-8">
-          <section aria-labelledby="ai-title" className="rounded-[22px] bg-surface p-4 shadow-1 sm:p-5" data-testid="ai-card">
-            <div className="flex items-center gap-2">
-              <span className="grid h-9 w-9 place-items-center rounded-xl bg-ai-soft text-ai">
-                <Sparkles size={19} aria-hidden="true" />
-              </span>
-              <h2 id="ai-title" className="text-[1.0625rem] font-bold text-ink">
-                AI 업무 브리핑
-              </h2>
-            </div>
-            <p className="mt-3 text-[1rem] leading-relaxed text-ink-2" data-testid="ai-card-headline">
-              {d.briefing.insufficient ? '업무나 일정을 등록하면 오늘 먼저 볼 일을 정리해 드려요.' : d.briefing.headline}
-            </p>
-            <div className="mt-3">
-              <AIModeTag />
-            </div>
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => ui.openAI('ai.today_briefing')}
-                className="press inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-ai px-3 text-[0.9375rem] font-semibold text-white"
-                data-testid="ai-briefing-open"
-              >
-                <Sparkles size={17} aria-hidden="true" />
-                브리핑 보기
-              </button>
-              <button
-                type="button"
-                onClick={() => ui.openAI('ai.followup_check')}
-                className="press inline-flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-ai-soft px-3 text-[0.9375rem] font-semibold text-ai"
-                data-testid="ai-followup-open"
-              >
-                <ScanSearch size={17} aria-hidden="true" />
-                누락 점검
-              </button>
-            </div>
-          </section>
-
-          <section aria-labelledby="biz-title" data-testid="biz-section">
-            <SectionHeader id="biz-title" title="사업체 현황" href="/businesses" />
-            {d.bizList.length === 0 ? (
-              <Card className="px-4">
-                <EmptyState
-                  compact
-                  icon={ClipboardCheck}
-                  title="등록된 사업체가 없어요"
-                  action={
-                    <button type="button" onClick={() => ui.newBusiness()} className="press min-h-11 rounded-xl px-3 font-semibold text-soft-fg">
-                      사업체 추가
-                    </button>
-                  }
-                />
-              </Card>
-            ) : (
-              <Card className="overflow-hidden">
-                <ul className="divide-y divide-line">
-                  {d.bizList.map((b) => {
-                    const ms = milestones.filter((m) => m.business_id === b.id);
-                    const prog = businessProgress(ms);
-                    const next = nextTaskOf(tasks, b.id, today);
-                    const sub =
-                      b.status === 'preparing' && prog.total > 0
-                        ? `${prog.done}/${prog.total} 단계${prog.current ? ` · ${prog.current.title}` : ' · 모두 완료'}`
-                        : next
-                          ? `다음: ${next.title}`
-                          : '열린 업무 없음';
-                    return (
-                      <li key={b.id}>
-                        <Link
-                          href={`/businesses/${b.id}`}
-                          className="press flex min-h-[68px] items-center gap-3 px-4 py-3 hover:bg-surface-2 sm:px-5"
-                          data-testid="home-biz-row"
-                        >
-                          <BizIcon biz={b} size="sm" />
-                          <span className="min-w-0 flex-1">
-                            <span className="flex items-center gap-2">
-                              <span className="truncate text-[1rem] font-semibold text-ink">{b.name}</span>
-                            </span>
-                            {!simple && <span className="block truncate text-[0.875rem] text-ink-3">{sub}</span>}
-                          </span>
-                          <StatusPill status={b.status} />
-                          <ChevronRight size={18} className="shrink-0 text-ink-3" aria-hidden="true" />
-                        </Link>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </Card>
-            )}
-          </section>
-        </div>
+        {!showOnboarding && (
+          <div className="min-w-0">
+            <section aria-labelledby="biz-title" data-testid="biz-section">
+              <SectionHeader id="biz-title" title="내 사업체" href="/businesses" />
+              {d.bizList.length === 0 ? (
+                <div className="flex items-center justify-between gap-3 px-1">
+                  <p className="text-[1rem] text-ink-3">등록된 사업체가 없어요</p>
+                  <button type="button" onClick={() => ui.newBusiness()} className="press min-h-11 shrink-0 rounded-xl px-3 text-[0.9375rem] font-semibold text-soft-fg hover:bg-surface">
+                    사업체 추가
+                  </button>
+                </div>
+              ) : (
+                <Card className="overflow-hidden">
+                  <RowList>
+                    {d.bizList.map((b) => (
+                      <BizLine key={b.id} b={b} milestones={milestones} tasks={tasks} today={today} simple={simple} />
+                    ))}
+                  </RowList>
+                </Card>
+              )}
+            </section>
+          </div>
+        )}
       </div>
 
       <Fab label="업무 추가" onClick={() => ui.newTask()} />

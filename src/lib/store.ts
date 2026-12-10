@@ -11,6 +11,7 @@ import { AuthRequiredError, ConflictError, type Repository } from './repo/types'
 import { toast } from './toast';
 import { newId } from './factory';
 import type { AppMode, DataSnapshot, Id, Profile, RowByTable, TableName } from './types';
+import type { DemoExperience } from './repo/demoSeed';
 
 type Status = 'idle' | 'loading' | 'ready' | 'error';
 
@@ -18,6 +19,8 @@ export interface DataState extends DataSnapshot {
   status: Status;
   error: string | null;
   mode: AppMode | null;
+  /** DEMO일 때만: 기본 체험 / 예시 데이터 체험 */
+  experience: DemoExperience | null;
   lastSyncedAt: string | null;
 }
 
@@ -37,6 +40,7 @@ export const useData = create<DataState>(() => ({
   status: 'idle',
   error: null,
   mode: null,
+  experience: null,
   lastSyncedAt: null,
 }));
 
@@ -61,7 +65,7 @@ function handleAuth(e: unknown): boolean {
 
 export async function initData(r: Repository): Promise<void> {
   repo = r;
-  useData.setState({ status: 'loading', error: null, mode: r.mode });
+  useData.setState({ status: 'loading', error: null, mode: r.mode, experience: r.experience ?? null });
   try {
     const snap = await r.load();
     useData.setState({ ...snap, status: 'ready', lastSyncedAt: new Date().toISOString() });
@@ -72,8 +76,10 @@ export async function initData(r: Repository): Promise<void> {
   if (typeof BroadcastChannel !== 'undefined' && !channel) {
     channel = new BroadcastChannel('dasom-sync');
     channel.onmessage = (ev) => {
-      const msg = ev.data as { type?: string; from?: string; mode?: AppMode };
-      if (msg?.type === 'changed' && msg.from !== CLIENT_ID && msg.mode === repo?.mode) void refreshData();
+      const msg = ev.data as { type?: string; from?: string; mode?: AppMode; experience?: DemoExperience | null };
+      if (msg?.from === CLIENT_ID) return;
+      if (msg?.type === 'changed' && msg.mode === repo?.mode && (msg.experience ?? null) === (repo?.experience ?? null)) void refreshData();
+      if (msg?.type === 'experience' && repo?.mode === 'demo' && repoFactory) void swapRepo(repoFactory());
     };
   }
 }
@@ -112,7 +118,27 @@ export function refreshData(): Promise<void> {
 }
 
 function notifyChanged() {
-  channel?.postMessage({ type: 'changed', from: CLIENT_ID, mode: repo?.mode });
+  channel?.postMessage({ type: 'changed', from: CLIENT_ID, mode: repo?.mode, experience: repo?.experience ?? null });
+}
+
+/** DEMO 체험 전환 때 새 저장소를 만드는 함수(boot에서 등록) */
+let repoFactory: (() => Repository) | null = null;
+export function setRepoFactory(f: () => Repository) {
+  repoFactory = f;
+}
+
+/** 진행 중인 쓰기가 모두 끝난 뒤 저장소를 바꾼다(이전 체험에 쓸 내용이 새 체험으로 새지 않게) */
+async function swapRepo(r: Repository) {
+  await Promise.all([...queues.values()].map((p) => p.catch(() => undefined)));
+  await initData(r);
+}
+
+/** DEMO 체험 전환: 상대 체험의 기록은 건드리지 않는다 */
+export async function switchDemoExperience(write: () => void): Promise<void> {
+  if (repo?.mode !== 'demo' || !repoFactory) return;
+  write();
+  await swapRepo(repoFactory());
+  channel?.postMessage({ type: 'experience', from: CLIENT_ID });
 }
 
 const SYNC_TABLES: TableName[] = ['businesses', 'milestones', 'contacts', 'links', 'tasks', 'events', 'notes'];
@@ -224,12 +250,27 @@ export async function saveProfile(next: Partial<Profile>): Promise<void> {
   }
 }
 
-export async function resetDemo(): Promise<void> {
+/** 지금 체험만 처음 상태로(직전 기록은 백업). 성공하면 true */
+export async function resetDemo(): Promise<boolean> {
   const r = getRepo();
-  if (r.mode !== 'demo' || !r.reset) return;
+  if (r.mode !== 'demo' || !r.reset) return false;
+  await Promise.all([...queues.values()].map((p) => p.catch(() => undefined)));
   await r.reset();
   await refreshData();
   notifyChanged();
+  return true;
+}
+
+/** 직전 초기화 되돌리기 */
+export async function undoDemoReset(): Promise<boolean> {
+  const r = getRepo();
+  if (r.mode !== 'demo' || !r.restoreReset) return false;
+  const ok = await r.restoreReset();
+  if (ok) {
+    await refreshData();
+    notifyChanged();
+  }
+  return ok;
 }
 
 export function snapshotForExport(): DataSnapshot & { mode: AppMode | null } {

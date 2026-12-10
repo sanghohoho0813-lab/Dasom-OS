@@ -4,7 +4,11 @@ import {
   Briefcase,
   Building2,
   Coffee,
+  Cpu,
+  Droplets,
   Factory,
+  HardHat,
+  MapPin,
   FlaskConical,
   HeartPulse,
   Hotel,
@@ -27,6 +31,10 @@ import { cx } from '../ui/primitives';
 
 export const BIZ_ICONS: Record<BusinessIconKey, LucideIcon> = {
   building: Building2,
+  hardhat: HardHat,
+  place: MapPin,
+  cpu: Cpu,
+  droplet: Droplets,
   layers: Layers,
   grid: LayoutGrid,
   box: Box,
@@ -48,6 +56,10 @@ export const BIZ_ICONS: Record<BusinessIconKey, LucideIcon> = {
 
 export const BIZ_ICON_LABEL: Record<BusinessIconKey, string> = {
   building: '건물',
+  hardhat: '현장',
+  place: '공간',
+  cpu: 'AX·기술',
+  droplet: '화장품',
   layers: '레이어',
   grid: '격자',
   box: '상자',
@@ -83,8 +95,8 @@ export const BIZ_COLORS: Record<BusinessColor, { bg: string; fg: string; name: s
 export function BizIcon({ biz, size = 'md' }: { biz: Pick<Business, 'icon' | 'color'> | null; size?: 'sm' | 'md' | 'lg' }) {
   const Icon = biz ? (BIZ_ICONS[biz.icon] ?? Building2) : User;
   const c = biz ? (BIZ_COLORS[biz.color] ?? BIZ_COLORS.violet) : BIZ_COLORS.slate;
-  const box = size === 'lg' ? 'h-14 w-14 rounded-[18px]' : size === 'sm' ? 'h-9 w-9 rounded-xl' : 'h-11 w-11 rounded-2xl';
-  const px = size === 'lg' ? 28 : size === 'sm' ? 18 : 22;
+  const box = size === 'lg' ? 'h-14 w-14 rounded-[18px]' : size === 'sm' ? 'h-10 w-10 rounded-[14px]' : 'h-11 w-11 rounded-2xl';
+  const px = size === 'lg' ? 27 : size === 'sm' ? 20 : 22;
   return (
     <span className={cx('grid shrink-0 place-items-center', box)} style={{ background: c.bg, color: c.fg }} aria-hidden="true">
       <Icon size={px} strokeWidth={1.9} />
@@ -92,22 +104,22 @@ export function BizIcon({ biz, size = 'md' }: { biz: Pick<Business, 'icon' | 'co
   );
 }
 
+/** 사업체 표시: 사업체색 점 + 이름 (면을 채우지 않아 목록이 가볍게 보인다) */
 export function BizChip({ biz, scope }: { biz: Business | null | undefined; scope?: string | null }) {
   if (!biz) {
     return (
-      <span className="inline-flex min-h-6 max-w-[11rem] items-center truncate rounded-md bg-surface-3 px-2 text-[0.8125rem] font-semibold text-ink-2">
-        {scope === 'common' ? '공통' : '개인'}
+      <span className="inline-flex min-h-6 max-w-[11rem] items-center gap-1.5 font-medium text-ink-2">
+        <span className="h-2 w-2 shrink-0 rounded-full bg-ink-3/50" aria-hidden="true" />
+        <span className="truncate">{scope === 'common' ? '공통' : '개인'}</span>
       </span>
     );
   }
   const c = BIZ_COLORS[biz.color] ?? BIZ_COLORS.violet;
   return (
-    <span
-      className="inline-flex min-h-6 max-w-[11rem] items-center rounded-md px-2 text-[0.8125rem] font-semibold"
-      style={{ background: c.bg, color: c.fg }}
-    >
+    <span className="inline-flex min-h-6 max-w-[12rem] items-center gap-1.5 font-medium text-ink-2">
+      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: c.fg }} aria-hidden="true" />
       <span className="truncate">{biz.short_name || biz.name}</span>
-      {biz.deleted_at && <span className="ml-1 shrink-0 font-medium opacity-80">· 휴지통</span>}
+      {biz.deleted_at && <span className="shrink-0 text-ink-3">· 휴지통</span>}
     </span>
   );
 }

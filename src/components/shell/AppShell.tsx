@@ -2,7 +2,8 @@
 import { Suspense, useEffect, type ReactNode } from 'react';
 import Link from 'next/link';
 import { CloudOff, RefreshCw } from 'lucide-react';
-import { bootPrefs, ensureData, NOT_CONFIGURED } from '@/lib/boot';
+import { bootPrefs, ensureData, NOT_CONFIGURED, setBootPreset } from '@/lib/boot';
+import type { PresetBusiness } from '@/lib/preset';
 import { useIsDesktop, useMounted, useRenderContext } from '@/lib/hooks';
 import { usePrefs } from '@/lib/prefs';
 import { useData } from '@/lib/store';
@@ -111,7 +112,17 @@ function AppFrame({ children, inFrame }: { children: ReactNode; inFrame: boolean
   );
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({
+  children,
+  preset,
+  presetCustom,
+}: {
+  children: ReactNode;
+  preset?: PresetBusiness[];
+  presetCustom?: boolean;
+}) {
+  // 데이터 연결(ensureData) 전에 프리셋을 넘겨 둔다. 같은 값을 여러 번 넣어도 결과는 같다.
+  setBootPreset(preset, presetCustom);
   const mounted = useMounted();
   const ctx = useRenderContext();
   const isDesktop = useIsDesktop();

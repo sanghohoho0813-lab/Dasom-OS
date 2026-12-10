@@ -53,7 +53,7 @@ test('상태 변경: 회신 대기 + 회신 정보 → 회신 대기 목록, 홈
   await expect(w).toContainText('거래처 담당자 회신 대기');
   await expect(w).toContainText('오늘 확인 예정');
   await page.goto('/');
-  await expect(page.getByTestId('waiting-check-section')).toContainText('월간 비용 정리');
+  await expect(page.getByTestId('waiting-section')).toContainText('월간 비용 정리');
 });
 
 test('완료 → 되돌리기, 완료 기록에 남음', async ({ page }) => {
@@ -134,6 +134,6 @@ test('저장 버튼 연타해도 업무는 한 번만 등록 (중복 저장 방�
   await page.getByTestId('task-save').dblclick();
   await expect(page.getByTestId('task-editor')).toBeHidden();
   await expect(page.getByTestId('task-row').filter({ hasText: '연타 확인 업무' })).toHaveCount(1);
-  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('dasom:demo:v1')!).tasks.filter((t: { title: string }) => t.title === '연타 확인 업무').length);
+  const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('dasom:demo:v2:sample')!).tasks.filter((t: { title: string }) => t.title === '연타 확인 업무').length);
   expect(stored).toBe(1);
 });

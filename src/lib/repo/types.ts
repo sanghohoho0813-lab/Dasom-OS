@@ -1,4 +1,5 @@
 import type { AppMode, DataSnapshot, Id, Profile, RowByTable, TableName } from '../types';
+import type { DemoExperience } from './demoSeed';
 
 /**
  * 데이터 저장소 계약.
@@ -7,6 +8,8 @@ import type { AppMode, DataSnapshot, Id, Profile, RowByTable, TableName } from '
  */
 export interface Repository {
   mode: AppMode;
+  /** DEMO 전용: 기본 체험 / 예시 데이터 체험 */
+  experience?: DemoExperience;
   load(): Promise<DataSnapshot>;
   /** 같은 id 재전송 시 중복 생성하지 않는다(멱등) */
   insert<T extends TableName>(table: T, row: RowByTable[T]): Promise<RowByTable[T]>;
@@ -20,8 +23,10 @@ export interface Repository {
   /** 영구 삭제 (휴지통 비우기 전용) */
   remove(table: TableName, id: Id): Promise<void>;
   saveProfile(profile: Profile): Promise<Profile>;
-  /** DEMO 전용: 초기 상태로 되돌리기. LIVE에는 없음 */
+  /** DEMO 전용: 지금 체험만 처음 상태로(직전 기록은 백업). LIVE에는 없음 */
   reset?(): Promise<void>;
+  /** DEMO 전용: 직전 초기화 되돌리기 */
+  restoreReset?(): Promise<boolean>;
 }
 
 export class ConflictError extends Error {

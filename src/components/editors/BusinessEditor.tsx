@@ -214,7 +214,7 @@ function BusinessForm({ biz, kindPreset, onDone, onDeleted }: { biz?: Business; 
           <ChevronDown size={18} aria-hidden="true" />
         </button>
       ) : (
-        <fieldset className="space-y-4 rounded-2xl bg-surface-2 p-4">
+        <fieldset className="space-y-4 rounded-2xl border border-line p-4">
           <legend className="sr-only">기본 정보</legend>
           <p className="flex items-start gap-2 text-[0.875rem] text-ink-2">
             <ShieldAlert size={18} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />

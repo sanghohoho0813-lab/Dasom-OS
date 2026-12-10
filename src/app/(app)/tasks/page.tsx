@@ -12,7 +12,7 @@ import { useToday } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
 import type { Task, TaskStatus } from '@/lib/types';
-import { TaskRow } from '@/components/items';
+import { RowList, TaskRow } from '@/components/items';
 import { Fab } from '@/components/ui/Fab';
 import { Button, Card, Chip, EmptyState, PageTitle } from '@/components/ui/primitives';
 
@@ -143,14 +143,14 @@ function TasksInner() {
         {groups.map((g) => (
           <section key={g.day} aria-label={g.day ? formatKDate(g.day) : '완료일 없음'}>
             <h2 className="mb-1.5 px-1 text-[0.9375rem] font-bold text-ink-2">{g.day ? (g.day === today ? '오늘 완료' : formatKDate(g.day, g.day.slice(0, 4) !== today.slice(0, 4))) : '완료일 없음'}</h2>
-            <Card className="px-4 sm:px-5">
-              <ul className="divide-y divide-line">
+            <Card className="overflow-hidden">
+              <RowList>
                 {g.items.map((t) => (
                   <li key={t.id}>
                     <TaskRow task={t} showBiz={!biz} />
                   </li>
                 ))}
-              </ul>
+              </RowList>
             </Card>
           </section>
         ))}
@@ -166,14 +166,14 @@ function TasksInner() {
       .map((t) => ({ t, w: waitingInfo(t, today) }))
       .sort((a, b) => Number(b.w.needsCheck) - Number(a.w.needsCheck) || (b.w.days ?? 0) - (a.w.days ?? 0));
     body = (
-      <Card className="px-4 sm:px-5">
-        <ul className="divide-y divide-line">
+      <Card className="overflow-hidden">
+        <RowList>
           {sorted.map(({ t }) => (
             <li key={t.id}>
               <TaskRow task={t} showBiz={!biz} />
             </li>
           ))}
-        </ul>
+        </RowList>
       </Card>
     );
   } else {
@@ -185,14 +185,14 @@ function TasksInner() {
             <h2 className={`mb-1.5 px-1 text-[0.9375rem] font-bold ${g.key === 'overdue' ? 'text-danger' : 'text-ink-2'}`}>
               {TASK_GROUP_LABEL[g.key]} <span className="tnum font-semibold text-ink-3">{g.tasks.length}</span>
             </h2>
-            <Card className="px-4 sm:px-5">
-              <ul className="divide-y divide-line">
+            <Card className="overflow-hidden">
+              <RowList>
                 {g.tasks.map((t) => (
                   <li key={t.id}>
                     <TaskRow task={t} showBiz={!biz} />
                   </li>
                 ))}
-              </ul>
+              </RowList>
             </Card>
           </section>
         ))}
@@ -206,7 +206,7 @@ function TasksInner() {
         title="업무"
         actions={
           <>
-            <Button size="sm" variant="ai" icon={ListOrdered} onClick={() => ui.openAI('ai.priority')} data-testid="ai-priority-open">
+            <Button size="sm" variant="soft" icon={ListOrdered} onClick={() => ui.openAI('ai.priority')} data-testid="ai-priority-open">
               AI 우선순위
             </Button>
           </>

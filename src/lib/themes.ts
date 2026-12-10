@@ -58,7 +58,8 @@ export const THEMES: ThemeDef[] = [
       soft: '#EDE4F5',
     },
     shellDark: false,
-    canvas: '#F7F5FA',
+    // 라벤더는 포인트 색으로만, 바탕은 아이보리 계열 중립색
+    canvas: '#F7F6F3',
     softFg: '#6A4487',
     activeBg: '#EDE4F5',
   },
@@ -200,7 +201,7 @@ function themeVars(t: ThemeDef): string {
   const shellLabel = t.shellDark ? '#AEB7C3' : '#8A8594';
   const shellActiveBg = t.shellDark ? 'rgba(255,255,255,0.14)' : t.activeBg;
   const shellActiveFg = t.shellDark ? '#FFFFFF' : t.softFg;
-  const shellBorder = t.shellDark ? 'rgba(255,255,255,0.10)' : '#EEEAF2';
+  const shellBorder = t.shellDark ? 'rgba(255,255,255,0.10)' : '#ECEAE6';
   const shellIconActive = t.shellDark ? k.highlight : k.primary;
   return [
     `--t-shell:${k.shell}`,

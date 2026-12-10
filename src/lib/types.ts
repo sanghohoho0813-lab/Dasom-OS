@@ -182,6 +182,10 @@ export type AppMode = 'demo' | 'live';
 
 export const BUSINESS_ICON_KEYS = [
   'building',
+  'hardhat',
+  'place',
+  'cpu',
+  'droplet',
   'layers',
   'grid',
   'box',

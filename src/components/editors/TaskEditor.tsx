@@ -5,7 +5,7 @@
  * - 구분·마감은 한 번에 보이고, 나머지는 '더 입력하기'에서 단계적으로 노출
  */
 import { useMemo, useRef, useState } from 'react';
-import { ChevronDown, Trash2 } from 'lucide-react';
+import { ChevronDown, Flag, Trash2 } from 'lucide-react';
 import { addTask, softDelete, updateTask } from '@/lib/actions';
 import { formatKDate, recurrenceLabel, todayKst } from '@/lib/dates';
 import { STATUS_LABEL, waitingInfo } from '@/lib/domain';
@@ -114,7 +114,7 @@ function TaskForm({ task, preset, onDone }: { task?: Task; preset?: Partial<Task
         e.preventDefault();
         void save();
       }}
-      className="space-y-5"
+      className="space-y-4"
       data-testid="task-form"
     >
       <div>
@@ -131,11 +131,11 @@ function TaskForm({ task, preset, onDone }: { task?: Task; preset?: Partial<Task
           maxLength={200}
           enterKeyHint="done"
           autoComplete="off"
-          className="min-h-14 text-[1.0625rem] font-semibold"
+          className="min-h-14 text-[1.125rem] font-semibold"
           data-testid="task-title"
         />
-        {!d.title.trim() && (
-          <p className="mt-1.5 text-[0.875rem] text-ink-3">제목만 입력해도 저장돼요.</p>
+        {!d.title.trim() && !editing && (
+          <p className="mt-1.5 px-1 text-[0.875rem] text-ink-3">제목만 적고 저장해도 돼요. 아래는 필요할 때만 골라 주세요.</p>
         )}
       </div>
 
@@ -151,31 +151,32 @@ function TaskForm({ task, preset, onDone }: { task?: Task; preset?: Partial<Task
         </div>
       )}
 
-      <OwnerPicker value={{ business_id: d.business_id, scope: d.scope }} onChange={(o) => setD((p) => ({ ...p, ...o }))} />
-
-      <DateQuick label="마감일" value={d.due_on} onChange={(v) => set('due_on', v)} testId="task-due" />
+      <div className="space-y-2">
+        <OwnerPicker compact value={{ business_id: d.business_id, scope: d.scope }} onChange={(o) => setD((p) => ({ ...p, ...o }))} />
+        <DateQuick compact label="마감일" value={d.due_on} onChange={(v) => set('due_on', v)} testId="task-due" />
+        <ChoiceRow icon={Flag} label="중요도" value={d.priority} options={PRIORITY_OPTIONS} onChange={(v) => set('priority', v)} testId="task-priority" />
+      </div>
 
       {!more && (
         <button
           type="button"
           onClick={() => setMore(true)}
-          className="press inline-flex min-h-11 items-center gap-1 rounded-xl px-1 text-[0.9375rem] font-semibold text-soft-fg"
+          className="press inline-flex min-h-11 items-center gap-1 rounded-xl px-1 text-[0.9375rem] font-semibold text-ink-2 hover:text-ink"
           data-testid="task-more"
         >
-          중요도·반복·회신 대기·메모 더 입력하기
+          상태·시각·반복·회신 대기·메모
           <ChevronDown size={18} aria-hidden="true" />
         </button>
       )}
 
       {more && (
-        <div className="space-y-5">
+        <div className="anim-in space-y-5 border-t border-line pt-5">
           {!editing && (
             <div>
               <Label>상태</Label>
               <Segmented<TaskStatus> label="상태" testId="task-status" full value={d.status} onChange={(v) => set('status', v)} options={statusOptions} />
             </div>
           )}
-          <ChoiceRow label="중요도" value={d.priority} options={PRIORITY_OPTIONS} onChange={(v) => set('priority', v)} testId="task-priority" />
           {d.due_on && (
             <div className="max-w-[220px]">
               <TimeInput label="마감 시각 (선택)" value={d.due_time} onChange={(v) => set('due_time', v)} testId="task-time" />
@@ -198,7 +199,7 @@ function TaskForm({ task, preset, onDone }: { task?: Task; preset?: Partial<Task
           </div>
 
           {d.status === 'waiting' && (
-            <fieldset className="space-y-4 rounded-2xl bg-surface-2 p-4" data-testid="waiting-fields">
+            <fieldset className="space-y-4 rounded-2xl border border-line p-4" data-testid="waiting-fields">
               <legend className="sr-only">회신 대기 정보</legend>
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[1rem] font-bold text-ink">회신 대기 정보 (선택)</p>
@@ -241,7 +242,7 @@ function TaskForm({ task, preset, onDone }: { task?: Task; preset?: Partial<Task
         </div>
       )}
 
-      <div className="sticky bottom-0 -mx-5 flex gap-2 border-t border-line bg-surface px-5 pt-3 lg:-mx-6 lg:px-6">
+      <div className="sticky bottom-0 -mx-5 flex gap-2 bg-surface px-5 pb-1 pt-3 lg:-mx-6 lg:px-6">
         {editing && (
           <Button
             variant="danger"

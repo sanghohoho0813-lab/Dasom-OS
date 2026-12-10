@@ -111,10 +111,11 @@ test('모바일 글자 크기: 본문 16px 이상, 터치 영역 44px 이상', a
   expect(fs).toBeGreaterThanOrEqual(16);
   const small = await page.evaluate(() =>
     Array.from(document.querySelectorAll<HTMLElement>('[data-testid=bottom-nav] a, [data-testid=bottom-nav] button, [data-testid=task-check], [data-testid=menu-button]'))
-      .map((el) => el.getBoundingClientRect())
-      .filter((r) => r.width > 0 && (r.width < 44 || r.height < 44)).length,
+      .map((el) => ({ id: el.dataset.testid ?? el.textContent?.trim(), r: el.getBoundingClientRect() }))
+      .filter(({ r }) => r.width > 0 && (r.width < 44 || r.height < 44))
+      .map(({ id, r }) => `${id} ${Math.round(r.width)}x${Math.round(r.height)}`),
   );
-  expect(small).toBe(0);
+  expect(small, `44px 미만 터치 영역: ${small.join(', ')}`).toEqual([]);
 });
 
 test('상단 시계: 자정(KST)을 넘기면 날짜·요일도 바뀜', async ({ page }) => {

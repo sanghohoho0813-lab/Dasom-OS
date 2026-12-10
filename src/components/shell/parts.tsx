@@ -50,19 +50,29 @@ export function HeaderClock({ className }: { className?: string }) {
 
 export function ModeBadge({ compact }: { compact?: boolean }) {
   const mode = useData((s) => s.mode);
+  const exp = useData((s) => s.experience);
   if (!mode) return null;
   const demo = mode === 'demo';
+  const sample = demo && exp === 'sample';
+  const label = demo ? (sample ? (compact ? 'DEMO · 예시' : 'DEMO · 예시 데이터') : compact ? 'DEMO · 기본' : 'DEMO · 기본 체험') : compact ? '실제 운영' : '실제 운영 데이터';
   return (
     <span
       data-testid="mode-badge"
-      title={demo ? '가상 데이터로 둘러보는 중이에요 (실제 데이터와 분리)' : '실제 운영 데이터 (서버 저장)'}
+      data-experience={demo ? (exp ?? 'basic') : undefined}
+      title={
+        demo
+          ? sample
+            ? '예시 데이터로 둘러보는 중이에요 (이 브라우저에만 저장, 실제 데이터와 분리)'
+            : '기본 체험 중이에요 (이 브라우저에만 저장, 실제 데이터와 분리)'
+          : '실제 운영 데이터 (서버 저장)'
+      }
       className={cx(
-        'inline-flex min-h-6 shrink-0 items-center gap-1 rounded-full px-2.5 text-[0.8125rem] font-bold',
+        'inline-flex min-h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem] font-bold',
         demo ? 'bg-warning-soft text-warning' : 'bg-success-soft text-success',
       )}
     >
       <span className={cx('h-1.5 w-1.5 rounded-full', demo ? 'bg-warning' : 'bg-success')} aria-hidden="true" />
-      {demo ? (compact ? 'DEMO' : 'DEMO 가상 데이터') : compact ? '실제 운영' : '실제 운영 데이터'}
+      {label}
     </span>
   );
 }

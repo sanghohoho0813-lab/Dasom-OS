@@ -9,12 +9,12 @@ export { cx };
 type BtnVariant = 'primary' | 'soft' | 'ghost' | 'outline' | 'danger' | 'ai';
 
 const BTN: Record<BtnVariant, string> = {
-  primary: 'bg-primary text-primary-fg hover:brightness-[1.06] shadow-1',
+  primary: 'bg-primary text-primary-fg hover:brightness-[1.06]',
   soft: 'bg-active text-soft-fg hover:brightness-[0.98]',
   ghost: 'text-ink-2 hover:bg-surface-2',
-  outline: 'border border-line-strong bg-surface text-ink hover:bg-surface-2',
+  outline: 'bg-surface-2 text-ink hover:bg-surface-3',
   danger: 'bg-danger-soft text-danger hover:brightness-[0.98]',
-  ai: 'bg-ai text-white hover:brightness-[1.06] shadow-1',
+  ai: 'bg-ai text-white hover:brightness-[1.06]',
 };
 
 export const Button = forwardRef<
@@ -62,7 +62,7 @@ export function IconButton({
 
 export function Card({ className, children, ...rest }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cx('rounded-[22px] bg-surface shadow-1', className)} {...rest}>
+    <div className={cx('rounded-[20px] bg-surface shadow-1', className)} {...rest}>
       {children}
     </div>
   );
@@ -82,13 +82,13 @@ export function SectionHeader({
   id?: string;
 }) {
   return (
-    <div className="mb-2.5 flex min-h-10 items-center justify-between gap-3">
-      <h2 id={id} className="text-[1.125rem] font-bold text-ink">
+    <div className="mb-2 flex min-h-11 items-center justify-between gap-3 px-1">
+      <h2 id={id} className="text-[1.1875rem] font-bold tracking-[-0.01em] text-ink">
         {title}
       </h2>
       {action}
       {href && (
-        <Link href={href} className="press -mr-1 inline-flex min-h-10 items-center gap-0.5 rounded-xl px-2 text-[0.9375rem] font-medium text-ink-2 hover:bg-surface-2">
+        <Link href={href} className="press -mr-2 inline-flex min-h-11 items-center gap-0.5 rounded-xl px-2 text-[0.9375rem] font-medium text-ink-3 hover:bg-surface-2 hover:text-ink-2">
           {linkLabel}
           <ChevronRight size={18} aria-hidden="true" />
         </Link>
@@ -110,7 +110,7 @@ export function Chip({
       aria-pressed={selected}
       className={cx(
         'press inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-[0.9375rem] font-semibold',
-        selected ? 'bg-primary text-primary-fg shadow-1' : 'bg-surface text-ink-2 ring-1 ring-line hover:bg-surface-2',
+        selected ? 'bg-primary text-primary-fg' : 'bg-surface text-ink-2 ring-1 ring-line hover:bg-surface-2',
         className,
       )}
       {...rest}
@@ -149,12 +149,12 @@ export function Segmented<T extends string>({
             onClick={() => onChange(o.value)}
             className={cx(
               'press flex min-h-11 flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-[0.9375rem] font-semibold',
-              on ? 'bg-surface text-soft-fg shadow-1 ring-1 ring-line' : 'text-ink-2 hover:text-ink',
+              on ? 'bg-surface text-ink shadow-1' : 'text-ink-3 hover:text-ink',
             )}
           >
             {o.icon && <o.icon size={18} aria-hidden="true" />}
             <span className="whitespace-nowrap">{o.label}</span>
-            {on && <Check size={16} aria-hidden="true" className="-mr-1" />}
+            {on && <Check size={16} aria-hidden="true" className="-mr-1 text-soft-fg" />}
           </button>
         );
       })}
@@ -182,7 +182,7 @@ export const TextInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLIn
     <input
       ref={ref}
       className={cx(
-        'min-h-12 w-full rounded-2xl border border-line-strong bg-surface px-4 text-[1rem] text-ink outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-[color-mix(in_srgb,var(--t-primary)_18%,transparent)]',
+        'min-h-12 w-full rounded-2xl border border-transparent bg-surface-2 px-4 text-[1rem] text-ink outline-none transition-colors focus:border-primary focus:bg-surface focus:ring-2 focus:ring-[color-mix(in_srgb,var(--t-primary)_16%,transparent)]',
         className,
       )}
       {...rest}
@@ -198,7 +198,7 @@ export const TextArea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<H
     <textarea
       ref={ref}
       className={cx(
-        'min-h-24 w-full resize-y rounded-2xl border border-line-strong bg-surface px-4 py-3 text-[1rem] leading-relaxed text-ink outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-[color-mix(in_srgb,var(--t-primary)_18%,transparent)]',
+        'min-h-24 w-full resize-y rounded-2xl border border-transparent bg-surface-2 px-4 py-3 text-[1rem] leading-relaxed text-ink outline-none transition-colors focus:border-primary focus:bg-surface focus:ring-2 focus:ring-[color-mix(in_srgb,var(--t-primary)_16%,transparent)]',
         className,
       )}
       {...rest}
@@ -241,12 +241,12 @@ export function EmptyState({
   compact?: boolean;
 }) {
   return (
-    <div className={cx('flex flex-col items-center text-center', compact ? 'py-6' : 'py-12')}>
-      <div className="mb-3 grid h-14 w-14 place-items-center rounded-2xl bg-active text-soft-fg">
-        <Icon size={26} aria-hidden="true" />
+    <div className={cx('flex flex-col items-center text-center', compact ? 'py-7' : 'py-14')}>
+      <div className="mb-3 grid h-12 w-12 place-items-center rounded-full bg-surface-2 text-ink-3">
+        <Icon size={24} aria-hidden="true" />
       </div>
-      <p className="text-[1.0625rem] font-semibold text-ink">{title}</p>
-      {description && <p className="mt-1 max-w-[280px] text-[0.9375rem] text-ink-3">{description}</p>}
+      <p className="text-[1.0625rem] font-bold text-ink">{title}</p>
+      {description && <p className="mt-1 max-w-[300px] text-[0.9375rem] leading-relaxed text-ink-3">{description}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
   );
@@ -270,10 +270,10 @@ export function Badge({ tone = 'soft', children, className }: { tone?: 'soft' | 
 
 export function PageTitle({ title, sub, actions, back }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; back?: ReactNode }) {
   return (
-    <div className="mb-4 flex items-start gap-2 lg:mb-6">
+    <div className="mb-5 flex items-start gap-2 pt-1 lg:mb-7">
       {back}
       <div className="min-w-0 flex-1">
-        <h1 className="text-[1.625rem] font-bold leading-tight tracking-[-0.01em] text-ink lg:text-[1.875rem]">{title}</h1>
+        <h1 className="text-[1.75rem] font-bold leading-tight tracking-[-0.02em] text-ink lg:text-[2rem]">{title}</h1>
         {sub && <p className="mt-1 text-[0.9375rem] text-ink-3">{sub}</p>}
       </div>
       {actions && <div className="-mr-2 flex shrink-0 items-center">{actions}</div>}

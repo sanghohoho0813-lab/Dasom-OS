@@ -7,6 +7,7 @@ import { Suspense, useMemo, useState } from 'react';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
+  ArrowUpRight,
   CalendarPlus,
   Check,
   ExternalLink,
@@ -30,6 +31,7 @@ import {
   isOpen,
   nextTaskOf,
   safeUrl,
+  STARTBIZ_URL,
   TASK_GROUP_LABEL,
 } from '@/lib/domain';
 import { useToday } from '@/lib/hooks';
@@ -37,7 +39,8 @@ import { useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
 import type { Business, Contact, Milestone, MilestoneStatus } from '@/lib/types';
 import { BizIcon, StatusPill } from '@/components/biz/visual';
-import { EventRow, MoreLink, NoteRow, TaskRow } from '@/components/items';
+import { AxLink } from '@/components/biz/AxLink';
+import { EventRow, MoreLink, NoteRow, RowList, TaskRow } from '@/components/items';
 import { QuickAdd } from '@/components/QuickAdd';
 import { Button, Card, cx, EmptyState, IconButton, TextInput } from '@/components/ui/primitives';
 
@@ -53,6 +56,11 @@ function SectionTitle({ children, action }: { children: React.ReactNode; action?
       {action}
     </div>
   );
+}
+
+/** 빈 섹션은 카드 대신 한 줄 안내로 (빈 카드 반복 방지) */
+function EmptyLine({ children }: { children: React.ReactNode }) {
+  return <p className="px-1 pb-1 text-[0.9375rem] leading-relaxed text-ink-3">{children}</p>;
 }
 
 function Milestones({ biz, items }: { biz: Business; items: Milestone[] }) {
@@ -80,12 +88,10 @@ function Milestones({ biz, items }: { biz: Business; items: Milestone[] }) {
           </span>
         )}
       </SectionTitle>
+      {sorted.length === 0 && !adding ? (
+        <EmptyLine>{isCorp ? '진행 단계를 추가해 주세요.' : '필요할 때만 추가하세요. 예: 법인 등기 확인, 세무사 선임'}</EmptyLine>
+      ) : (
       <Card className="px-4 sm:px-5">
-        {sorted.length === 0 && !adding && (
-          <p className="py-5 text-center text-[0.9375rem] text-ink-3">
-            {isCorp ? '진행 단계를 추가해 주세요.' : '필요한 항목만 추가하세요. (예: 법인 등기 확인, 사업자등록, 세무사 선임)'}
-          </p>
-        )}
         <ol className="divide-y divide-line">
           {sorted.map((m) => (
             <li key={m.id} className="flex items-center gap-3 py-2.5" data-testid="milestone">
@@ -132,9 +138,13 @@ function Milestones({ biz, items }: { biz: Business; items: Milestone[] }) {
           </form>
         )}
       </Card>
-      <p className="mt-2 px-1 text-[0.8125rem] text-ink-3">
-        단계 표시는 기록용이에요. 여기서 바꿔도 실제 등기·사업자등록이 진행되지는 않아요.
-      </p>
+      )}
+      {/* 신설법인은 위 요약 카드에 같은 안내가 있으므로 한 번만 보여 준다 */}
+      {!isCorp && sorted.length > 0 && (
+        <p className="mt-2 px-1 text-[0.8125rem] text-ink-3">
+          단계 표시는 기록용이에요. 여기서 바꿔도 실제 등기·사업자등록이 진행되지는 않아요.
+        </p>
+      )}
     </section>
   );
 }
@@ -161,8 +171,10 @@ function Links({ biz }: { biz: Business }) {
       >
         바로가기 링크
       </SectionTitle>
+      {list.length === 0 && !open ? (
+        <EmptyLine>자주 여는 사이트를 등록해 두세요.</EmptyLine>
+      ) : (
       <Card className="px-4 sm:px-5">
-        {list.length === 0 && !open && <p className="py-5 text-center text-[0.9375rem] text-ink-3">자주 여는 사이트를 등록해 두세요.</p>}
         <ul className="divide-y divide-line">
           {list.map((l) => (
             <li key={l.id} className="flex items-center gap-2">
@@ -211,6 +223,7 @@ function Links({ biz }: { biz: Business }) {
           </form>
         )}
       </Card>
+      )}
     </section>
   );
 }
@@ -233,8 +246,10 @@ function Contacts({ biz }: { biz: Business }) {
       >
         연락처
       </SectionTitle>
+      {list.length === 0 && !edit ? (
+        <EmptyLine>세무사·담당자 등 자주 연락하는 분을 등록하세요.</EmptyLine>
+      ) : (
       <Card className="px-4 sm:px-5">
-        {list.length === 0 && !edit && <p className="py-5 text-center text-[0.9375rem] text-ink-3">세무사·담당자 등 자주 연락하는 분을 등록하세요.</p>}
         <ul className="divide-y divide-line">
           {list.map((c) => (
             <li key={c.id} className="flex items-center gap-2 py-2.5">
@@ -298,6 +313,7 @@ function Contacts({ biz }: { biz: Business }) {
           </form>
         )}
       </Card>
+      )}
     </section>
   );
 }
@@ -326,10 +342,10 @@ function BasicInfo({ biz }: { biz: Business }) {
       >
         기본 정보
       </SectionTitle>
+      {rows.length === 0 ? (
+        <EmptyLine>입력된 정보가 없어요. 서류로 확인된 정보만 입력해 주세요.</EmptyLine>
+      ) : (
       <Card className="px-4 sm:px-5">
-        {rows.length === 0 ? (
-          <p className="py-5 text-center text-[0.9375rem] text-ink-3">입력된 정보가 없어요. 서류로 확인된 정보만 입력해 주세요.</p>
-        ) : (
           <dl className="divide-y divide-line">
             {rows.map(([k, label]) => (
               <div key={k} className="flex gap-3 py-3">
@@ -338,8 +354,62 @@ function BasicInfo({ biz }: { biz: Business }) {
               </div>
             ))}
           </dl>
-        )}
       </Card>
+      )}
+    </section>
+  );
+}
+
+/** 신설법인 요약: 4단계 중 지금 단계 + 법인설립 바로가기 (모두 사용자가 표시한 값 기준) */
+function NewCorpSummary({ biz, items }: { biz: Business; items: Milestone[] }) {
+  const links = useData((s) => s.links);
+  const prog = businessProgress(items);
+  const steps = alive(items).sort((a, b) => a.sort_order - b.sort_order);
+  const startbiz =
+    alive(links).find((l) => l.business_id === biz.id && l.kind === 'official' && safeUrl(l.url)) ??
+    null;
+  const href = safeUrl(startbiz?.url) ?? STARTBIZ_URL;
+  return (
+    <section aria-label="설립 진행 요약" className="mt-5 rounded-[20px] bg-surface p-4 shadow-1 sm:p-5" data-testid="newcorp-summary">
+      <div className="flex items-baseline justify-between gap-3">
+        <p className="text-[0.9375rem] font-medium text-ink-3">설립 진행</p>
+        <p className="tnum text-[0.9375rem] font-semibold text-ink-2" data-testid="newcorp-progress">
+          {prog.done}/{prog.total} 단계
+        </p>
+      </div>
+      <p className="mt-1 text-[1.25rem] font-bold tracking-[-0.01em] text-ink" data-testid="newcorp-current">
+        {prog.total === 0 ? '진행 단계를 추가해 주세요' : prog.current ? `지금: ${prog.current.title}` : '설립 단계를 모두 마쳤어요'}
+      </p>
+      {steps.length > 0 && (
+        <ol className="mt-3 grid gap-1.5" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }} aria-label="단계">
+          {steps.map((m) => (
+            <li key={m.id} className="min-w-0">
+              <span
+                className={cx(
+                  'block h-1.5 rounded-full',
+                  m.status === 'done' ? 'bg-primary' : m.id === prog.current?.id ? 'bg-secondary' : 'bg-surface-3',
+                )}
+                aria-hidden="true"
+              />
+              <span className={cx('mt-1.5 block truncate text-[0.8125rem]', m.id === prog.current?.id ? 'font-bold text-ink' : 'text-ink-3')}>
+                {m.title}
+                <span className="sr-only"> {MILESTONE_STATUS_LABEL[m.status]}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      <a
+        href={href}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="press mt-4 flex min-h-12 items-center justify-center gap-1.5 rounded-2xl bg-surface-2 px-4 text-[0.9375rem] font-semibold text-ink hover:bg-surface-3"
+        data-testid="startbiz-link"
+      >
+        온라인 법인설립시스템 열기
+        <ArrowUpRight size={17} aria-hidden="true" />
+      </a>
+      <p className="mt-2 text-[0.8125rem] text-ink-3">단계 표시는 기록용이에요. 앱에서 바꿔도 실제 등기·사업자등록이 진행되지는 않아요.</p>
     </section>
   );
 }
@@ -421,32 +491,23 @@ function DetailInner() {
         <IconButton icon={Pencil} label="사업체 정보 수정" onClick={() => ui.editBusiness(biz.id)} data-testid="biz-edit" />
       </header>
 
-      {safeUrl(biz.external_ax_url) && (
-        <a
-          href={safeUrl(biz.external_ax_url)!}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="press mt-4 flex min-h-14 items-center gap-3 rounded-2xl bg-primary px-4 text-primary-fg shadow-1"
-          data-testid="ax-link"
-        >
-          <ExternalLink size={20} aria-hidden="true" />
-          <span className="min-w-0 flex-1">
-            <span className="block text-[1rem] font-bold">기존 AX 시스템 열기</span>
-            <span className="block truncate text-[0.8125rem] opacity-85">{(biz.external_ax_url ?? '').replace(/^https?:\/\//, '')}</span>
-          </span>
-          <span className="text-[0.8125rem] opacity-85">새 창</span>
-        </a>
-      )}
+      {biz.kind === 'new_corp' && <NewCorpSummary biz={biz} items={data.ms} />}
 
-      <section aria-label="다음 할 일" className="mt-5">
-        <h2 className="mb-1.5 px-1 text-[0.9375rem] font-bold text-ink-2">다음 할 일</h2>
-        <Card className="px-4 sm:px-5">
+      <AxLink biz={biz} variant="block" testId="ax-link" className="mt-4" />
+
+      <section aria-label="다음 할 일" className="mt-6">
+        <h2 className="mb-2 px-1 text-[1.0625rem] font-bold text-ink">다음 할 일</h2>
+        <Card className="overflow-hidden">
           {data.next ? (
-            <TaskRow task={data.next} showBiz={false} />
+            <RowList>
+              <li>
+                <TaskRow task={data.next} showBiz={false} />
+              </li>
+            </RowList>
           ) : (
-            <div className="flex items-center justify-between gap-3 py-3">
-              <p className="text-[0.9375rem] text-ink-3">열린 업무가 없어요.</p>
-              <Button size="sm" variant="soft" icon={Plus} onClick={() => ui.newTask({ business_id: biz.id })}>
+            <div className="flex items-center justify-between gap-3 px-4 py-3 sm:px-5">
+              <p className="text-[1rem] text-ink-3">열린 업무가 없어요</p>
+              <Button size="sm" variant="soft" icon={Plus} onClick={() => ui.newTask({ business_id: biz.id })} data-testid="biz-next-add">
                 업무 추가
               </Button>
             </div>
@@ -501,15 +562,15 @@ function DetailInner() {
             ) : (
               groupOpenTasks(data.open, today).map((g) => (
                 <section key={g.key} aria-label={TASK_GROUP_LABEL[g.key]}>
-                  <h3 className={cx('mb-1.5 px-1 text-[0.9375rem] font-bold', g.key === 'overdue' ? 'text-danger' : 'text-ink-2')}>{TASK_GROUP_LABEL[g.key]}</h3>
-                  <Card className="px-4 sm:px-5">
-                    <ul className="divide-y divide-line">
+                  <h3 className={cx('mb-2 px-1 text-[0.9375rem] font-bold', g.key === 'overdue' ? 'text-danger' : 'text-ink-2')}>{TASK_GROUP_LABEL[g.key]}</h3>
+                  <Card className="overflow-hidden">
+                    <RowList>
                       {g.tasks.map((t) => (
                         <li key={t.id}>
                           <TaskRow task={t} showBiz={false} />
                         </li>
                       ))}
-                    </ul>
+                    </RowList>
                   </Card>
                 </section>
               ))
@@ -525,17 +586,17 @@ function DetailInner() {
                 일정 추가
               </Button>
             </div>
-            <Card className="px-4 sm:px-5">
+            <Card className="overflow-hidden">
               {data.upcoming.length === 0 ? (
                 <EmptyState compact icon={CalendarPlus} title="앞으로 90일 안의 일정이 없어요" />
               ) : (
-                <ul className="divide-y divide-line">
+                <RowList>
                   {data.upcoming.slice(0, 30).map((o) => (
                     <li key={`${o.event.id}:${o.date}`}>
                       <EventRow ev={o.event} date={o.date} showDate showBiz={false} />
                     </li>
                   ))}
-                </ul>
+                </RowList>
               )}
             </Card>
             {data.upcoming.length > 0 && <p className="px-1 text-[0.8125rem] text-ink-3">오늘부터 {formatShortDate(addDays(today, 90), today)}까지</p>}

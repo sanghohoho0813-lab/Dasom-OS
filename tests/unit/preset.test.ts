@@ -1,0 +1,223 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { parsePreset, PRESET_FALLBACK } from '@/lib/preset';
+import { buildBasicSeed, buildDemoSeed, buildSampleSeed } from '@/lib/repo/demoSeed';
+import {
+  adoptPresetNames,
+  createDemoRepo,
+  DEMO_V1_KEY,
+  demoBackupKey,
+  demoKey,
+  EXPERIENCE_KEY,
+  readExperience,
+  V1_NOTICE_KEY,
+} from '@/lib/repo/demo';
+import { planPresetRegistration } from '@/lib/onboard';
+import { makeBusiness } from '@/lib/factory';
+
+/** 테스트용 메모리 localStorage */
+class MemStorage {
+  private m = new Map<string, string>();
+  getItem(k: string) {
+    return this.m.has(k) ? this.m.get(k)! : null;
+  }
+  setItem(k: string, v: string) {
+    this.m.set(k, String(v));
+  }
+  removeItem(k: string) {
+    this.m.delete(k);
+  }
+  clear() {
+    this.m.clear();
+  }
+  keys() {
+    return [...this.m.keys()];
+  }
+}
+const mem = new MemStorage();
+(globalThis as unknown as { localStorage: MemStorage }).localStorage = mem;
+
+/** 테스트 전용 가상 프리셋(실제 이름 아님) */
+const TEST_PRESET = parsePreset(
+  JSON.stringify([{ name: '시험 사업체 일', ax_url: 'https://ax.example.com' }, { name: '시험 사업체 이' }, { name: '시험 사업체 삼' }, null, null]),
+).list;
+
+beforeEach(() => mem.clear());
+
+describe('프리셋(비공개 환경변수)', () => {
+  it('값이 없거나 잘못되면 자리표시 이름 5곳', () => {
+    for (const raw of [undefined, '', 'not json', '{"a":1}']) {
+      const r = parsePreset(raw);
+      expect(r.custom).toBe(false);
+      expect(r.list.map((p) => p.name)).toEqual(PRESET_FALLBACK.map((p) => p.name));
+    }
+  });
+  it('자리 순서대로 이름·AX 주소만 받고 나머지는 기본값', () => {
+    const r = parsePreset(JSON.stringify([{ name: '  시험 A  ', ax_url: 'ax.example.com' }, null, { name: '' }]));
+    expect(r.custom).toBe(true);
+    expect(r.list).toHaveLength(5);
+    expect(r.list[0].name).toBe('시험 A');
+    expect(r.list[0].ax_url).toBe('https://ax.example.com/');
+    expect(r.list[1].name).toBe(PRESET_FALLBACK[1].name);
+    expect(r.list[2].name).toBe(PRESET_FALLBACK[2].name);
+    expect(r.list[3].kind).toBe('new_corp');
+  });
+  it('위험한 주소는 버린다 (javascript:, 아이디·비밀번호 포함)', () => {
+    const r = parsePreset(JSON.stringify([{ name: 'a', ax_url: 'javascript:alert(1)' }, { name: 'b', ax_url: 'https://u:p@ax.example.com' }]));
+    expect(r.list[0].ax_url).toBeNull();
+    expect(r.list[1].ax_url).toBeNull();
+  });
+  it('프리셋에는 대표자·사업자번호·설립일 같은 기업 정보 필드가 없다', () => {
+    const r = parsePreset(JSON.stringify([{ name: 'a', ceo: '홍길동', reg_no: '000-00-00000', founded_on: '2020-01-01' }]));
+    const keys = Object.keys(r.list[0]);
+    for (const k of ['ceo', 'reg_no', 'founded_on', 'info']) expect(keys).not.toContain(k);
+    const seed = buildBasicSeed(r.list);
+    for (const b of seed.businesses) expect(b.info).toEqual({});
+  });
+});
+
+describe('DEMO 체험 분리', () => {
+  it('기본 체험: 사업체 5곳, 업무·일정·메모·연락처 0건', () => {
+    const s = buildBasicSeed(TEST_PRESET);
+    expect(s.businesses).toHaveLength(5);
+    expect(s.tasks).toHaveLength(0);
+    expect(s.events).toHaveLength(0);
+    expect(s.notes).toHaveLength(0);
+    expect(s.contacts).toHaveLength(0);
+    expect(s.businesses[0].external_ax_url).toBe('https://ax.example.com/');
+    // 신설법인만 4단계 + 법인설립 바로가기, 기존 사업체에는 진행 단계를 만들지 않는다
+    const newCorps = s.businesses.filter((b) => b.kind === 'new_corp');
+    expect(newCorps).toHaveLength(2);
+    expect(s.milestones).toHaveLength(8);
+    expect(s.milestones.every((m) => newCorps.some((b) => b.id === m.business_id))).toBe(true);
+    expect(s.milestones.every((m) => m.status === 'todo')).toBe(true);
+    expect(s.links).toHaveLength(2);
+  });
+  it('예시 데이터 체험: 같은 5곳 + 적당한 예시, 기존 사업체의 등기·세무 상태는 만들지 않는다', () => {
+    const s = buildSampleSeed(TEST_PRESET);
+    expect(s.businesses.map((b) => b.name)).toEqual(buildBasicSeed(TEST_PRESET).businesses.map((b) => b.name));
+    expect(s.tasks.length).toBeGreaterThan(0);
+    expect(s.tasks.length).toBeLessThanOrEqual(12);
+    expect(s.events.length).toBeLessThanOrEqual(6);
+    expect(s.contacts).toHaveLength(0);
+    const existingIds = s.businesses.filter((b) => b.kind === 'existing').map((b) => b.id);
+    expect(s.milestones.some((m) => existingIds.includes(m.business_id))).toBe(false);
+  });
+  it('체험별로 다른 키에 저장하고, 전환해도 상대 기록은 그대로', async () => {
+    const basic = createDemoRepo({ experience: 'basic', preset: TEST_PRESET });
+    const sample = createDemoRepo({ experience: 'sample', preset: TEST_PRESET });
+    const b = await basic.load();
+    const t = buildSampleSeed(TEST_PRESET).tasks[0];
+    await basic.insert('tasks', { ...t, business_id: b.businesses[0].id, title: '기본 체험에만' });
+    const s = await sample.load();
+    expect(s.tasks.some((x) => x.title === '기본 체험에만')).toBe(false);
+    const again = await createDemoRepo({ experience: 'basic', preset: TEST_PRESET }).load();
+    expect(again.tasks.map((x) => x.title)).toEqual(['기본 체험에만']);
+  });
+  it('초기화는 지금 체험만, 직전 기록은 백업해 두고 되돌릴 수 있다', async () => {
+    const basic = createDemoRepo({ experience: 'basic', preset: TEST_PRESET });
+    const sample = createDemoRepo({ experience: 'sample', preset: TEST_PRESET });
+    const b = await basic.load();
+    await sample.load();
+    const sampleBefore = mem.getItem(demoKey('sample'));
+    await basic.update('businesses', b.businesses[0].id, { name: '바꾼 이름' }, b.businesses[0].version);
+    await basic.reset!();
+    expect((await basic.load()).businesses[0].name).toBe('시험 사업체 일');
+    expect(mem.getItem(demoBackupKey('basic'))).toContain('바꾼 이름');
+    expect(mem.getItem(demoKey('sample'))).toBe(sampleBefore);
+    expect(await basic.restoreReset!()).toBe(true);
+    expect((await basic.load()).businesses[0].name).toBe('바꾼 이름');
+  });
+});
+
+describe('예전 체험 기록(v1) 보존·이전', () => {
+  it('v1은 지우거나 덮어쓰지 않고, 바꾸지 않은 가상 이름만 새 이름으로 옮긴다', async () => {
+    const v1 = buildDemoSeed();
+    // 예전 가상 이름으로 되돌린 v1 모양
+    const legacy = ['가온테크', '다온플레이스', '다온컴퍼니', 'AX 신설법인', '뷰티 신설법인'];
+    v1.businesses.forEach((b, i) => (b.name = legacy[i]));
+    v1.businesses[1].name = '사용자가 바꾼 이름';
+    v1.businesses[1].version = 3;
+    v1.contacts.push({ ...v1.contacts[0], id: 'c1', business_id: v1.businesses[2].id, name: '김세무 (가상)', role: '담당 세무사', phone: null, email: null, memo: null, version: 1, created_at: '', updated_at: '', deleted_at: null });
+    v1.milestones.push({ ...v1.milestones[0], id: 'm1', business_id: v1.businesses[2].id, title: '세무사 선임', status: 'doing', version: 1 });
+    const raw = JSON.stringify(v1);
+    mem.setItem(DEMO_V1_KEY, raw);
+
+    expect(readExperience()).toBe('sample'); // 예전 기록이 보이도록
+    const s = await createDemoRepo({ experience: 'sample', preset: TEST_PRESET }).load();
+    expect(mem.getItem(DEMO_V1_KEY)).toBe(raw); // 원본 그대로
+    expect(mem.getItem(V1_NOTICE_KEY)).toBe('1');
+    const names = s.businesses.map((b) => b.name);
+    expect(names[0]).toBe('시험 사업체 일');
+    expect(names[1]).toBe('사용자가 바꾼 이름'); // 사용자 수정은 유지
+    expect(names[2]).toBe('시험 사업체 삼');
+    expect(names[4]).toBe('화장품 신설법인');
+    expect(s.businesses[0].external_ax_url).toBe('https://ax.example.com/');
+    // 실제 이름에 붙으면 사실처럼 보일 가상 기록은 복사본에서 뺀다
+    expect(s.contacts.some((c) => c.name.includes('(가상)'))).toBe(false);
+    expect(s.milestones.some((m) => m.business_id === s.businesses[2].id)).toBe(false);
+    // 업무 등 나머지 기록은 그대로
+    expect(s.tasks.length).toBe(v1.tasks.length);
+  });
+  it('이미 v2 기록이 있으면 v1로 덮어쓰지 않고, 초기화해도 v1을 다시 복사하지 않는다', async () => {
+    mem.setItem(DEMO_V1_KEY, JSON.stringify(buildDemoSeed()));
+    const repo = createDemoRepo({ experience: 'sample', preset: TEST_PRESET });
+    await repo.load();
+    await repo.reset!();
+    const after = await repo.load();
+    expect(after.tasks.length).toBe(buildSampleSeed(TEST_PRESET).tasks.length);
+    expect(after.businesses[0].name).toBe('시험 사업체 일');
+  });
+  it('처음 방문(예전 기록 없음)은 기본 체험', () => {
+    expect(readExperience()).toBe('basic');
+    expect(mem.getItem(EXPERIENCE_KEY)).toBe('basic');
+  });
+  it('자리표시 이름으로 저장된 기본 체험도 나중에 설정한 프리셋 이름으로 바뀐다(중복이면 그대로)', () => {
+    const s = buildBasicSeed(PRESET_FALLBACK);
+    expect(adoptPresetNames(s, TEST_PRESET)).toBe(true);
+    expect(s.businesses[0].name).toBe('시험 사업체 일');
+    const dup = buildBasicSeed(PRESET_FALLBACK);
+    dup.businesses.push(makeBusiness({ name: '시험 사업체 이' }));
+    adoptPresetNames(dup, TEST_PRESET);
+    expect(dup.businesses[1].name).toBe(PRESET_FALLBACK[1].name);
+  });
+});
+
+describe('실제 운영 첫 등록(LIVE)', () => {
+  const all = TEST_PRESET.map((p) => ({ slot: p.slot, name: p.name, selected: true }));
+  it('선택한 5곳을 한 번에, 예시 업무·일정·메모 없이', () => {
+    const plan = planPresetRegistration(TEST_PRESET, all, []);
+    expect(plan.businesses).toHaveLength(5);
+    expect(Object.keys(plan).sort()).toEqual(['businesses', 'links', 'milestones', 'skipped']);
+    expect(plan.milestones).toHaveLength(8);
+    expect(plan.skipped).toEqual([]);
+  });
+  it('이미 있는 이름·목록 안 중복은 건너뛴다', () => {
+    const existing = [makeBusiness({ name: ' 시험 사업체 일 ', sort_order: 0 })];
+    const choices = [...all, { slot: 1, name: '시험 사업체 이', selected: true }];
+    const plan = planPresetRegistration(TEST_PRESET, choices, existing);
+    expect(plan.businesses.map((b) => b.name)).toEqual(['시험 사업체 이', '시험 사업체 삼', 'AX 신설법인', '화장품 신설법인']);
+    expect(plan.skipped).toEqual(['시험 사업체 일', '시험 사업체 이']);
+    expect(plan.businesses[0].sort_order).toBe(1);
+  });
+  it('선택 해제·빈 이름은 만들지 않고, 고친 이름을 쓴다', () => {
+    const choices = all.map((c, i) => ({ ...c, selected: i !== 1, name: i === 0 ? '고친 이름' : i === 2 ? '  ' : c.name }));
+    const plan = planPresetRegistration(TEST_PRESET, choices, []);
+    expect(plan.businesses.map((b) => b.name)).toEqual(['고친 이름', 'AX 신설법인', '화장품 신설법인']);
+  });
+});
+
+describe('예시 데이터는 LIVE로 가지 않는다 (구조 검사)', () => {
+  // LIVE 경로(Supabase 저장소·화면 조작·첫 등록 화면)는 DEMO 시드 생성기를 import하지 않는다.
+  // 예시 업무·일정·메모는 demo.ts(localStorage) 안에서만 만들어진다.
+  const read = (p: string) => readFileSync(join(process.cwd(), p), 'utf8');
+  const liveFiles = ['src/lib/repo/supabase.ts', 'src/lib/actions.ts', 'src/components/Onboarding.tsx', 'src/lib/onboard.ts'];
+  it.each(liveFiles)('%s는 시드 생성기를 쓰지 않음', (f) => {
+    const src = read(f);
+    expect(src).not.toMatch(/buildSampleSeed|buildDemoSeed|buildSeed\b|buildBasicSeed/);
+  });
+  it('시드 생성기를 쓰는 곳은 DEMO 저장소뿐', () => {
+    expect(read('src/lib/repo/demo.ts')).toMatch(/buildSeed/);
+  });
+});

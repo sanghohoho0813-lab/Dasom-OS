@@ -29,7 +29,7 @@ test('다른 창에서 바꾼 칸은 덮어쓰지 않음 (바꾼 칸만 저장)'
   await page.getByTestId('task-save').click();
   await expect(page.getByTestId('task-editor')).toBeHidden();
   const saved = await page.evaluate(() =>
-    JSON.parse(localStorage.getItem('dasom:demo:v1')!).tasks.find((t: { title: string }) => t.title.startsWith('OEM 미팅')),
+    JSON.parse(localStorage.getItem('dasom:demo:v2:sample')!).tasks.find((t: { title: string }) => t.title.startsWith('OEM 미팅')),
   );
   expect(saved.title).toBe('OEM 미팅 일정 조율 (B창 수정)');
   expect(saved.memo).toBe('A창에서 쓴 메모');
@@ -64,7 +64,7 @@ test('반복 업무 체크 연타 → 다음 회차는 1건만', async ({ page }
   await page.waitForTimeout(300);
   const n = await page.evaluate(
     () =>
-      JSON.parse(localStorage.getItem('dasom:demo:v1')!).tasks.filter(
+      JSON.parse(localStorage.getItem('dasom:demo:v2:sample')!).tasks.filter(
         (t: { title: string; status: string; deleted_at: string | null }) => t.title === '주간 업무 점검' && t.status !== 'done' && !t.deleted_at,
       ).length,
   );
@@ -86,7 +86,7 @@ test('새 사업체: 위험한 AX 주소면 등록하지 않고 알림', async (
 
 test('사업체 삭제 후 뒤로가기 → 삭제된 상세 화면으로 돌아가지 않음, 남은 업무는 휴지통 표시로 찾을 수 있음', async ({ page }) => {
   await enterDemo(page, '/businesses');
-  await page.getByTestId('biz-row').filter({ hasText: '다온플레이스' }).locator('a').first().click();
+  await page.getByTestId('biz-row').filter({ hasText: '운영 사업체 B' }).locator('a').first().click();
   await expect(page.getByTestId('business-detail')).toBeVisible();
   await page.getByTestId('biz-edit').click();
   await page.getByTestId('biz-delete').click();
@@ -94,7 +94,7 @@ test('사업체 삭제 후 뒤로가기 → 삭제된 상세 화면으로 돌아
   await page.goBack();
   await expect(page.getByText('사업체를 찾을 수 없어요')).toHaveCount(0);
   await page.goto('/tasks');
-  await expect(page.getByTestId('biz-chips').getByRole('button', { name: /다온플레이스 \(휴지통\)/ })).toBeVisible();
+  await expect(page.getByTestId('biz-chips').getByRole('button', { name: /운영 사업체 B \(휴지통\)/ })).toBeVisible();
 });
 
 test('모바일 PC 미리보기 도구막대: 360px에서도 가로 넘침 없음', async ({ page }, info) => {

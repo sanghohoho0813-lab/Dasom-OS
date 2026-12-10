@@ -16,6 +16,8 @@ import {
 import { makeBusiness, makeContact, makeEvent, makeLink, makeMilestone, makeNote, makeTask } from './factory';
 import { createRow, patchRow, purgeRow, saveProfile, useData } from './store';
 import { toast } from './toast';
+import { planPresetRegistration, type PresetChoice } from './onboard';
+import type { PresetBusiness } from './preset';
 import type {
   BizLink,
   Business,
@@ -320,6 +322,39 @@ export async function addBusiness(input: BusinessInput): Promise<Business | null
   }
   toast('사업체를 등록했어요.');
   return saved;
+}
+
+/**
+ * 실제 운영 첫 사용: 선택한 사업체를 한 번에 등록(연타·중복 방지).
+ * 업무·일정·메모 같은 예시 데이터는 만들지 않는다.
+ */
+let registering = false;
+export async function registerPresetBusinesses(
+  preset: readonly PresetBusiness[],
+  choices: readonly PresetChoice[],
+): Promise<{ created: number; skipped: string[]; failed: number } | null> {
+  if (registering) return null;
+  registering = true;
+  try {
+    const plan = planPresetRegistration(preset, choices, state().businesses);
+    let created = 0;
+    let failed = 0;
+    for (const b of plan.businesses) {
+      const saved = await createRow('businesses', b);
+      if (!saved) {
+        failed++;
+        continue;
+      }
+      created++;
+      for (const m of plan.milestones.filter((x) => x.business_id === b.id)) await createRow('milestones', m);
+      for (const l of plan.links.filter((x) => x.business_id === b.id)) await createRow('links', l);
+    }
+    if (created) toast(`사업체 ${created}곳을 등록했어요.`);
+    else if (plan.skipped.length && !failed) toast('이미 등록된 사업체예요.');
+    return { created, skipped: plan.skipped, failed };
+  } finally {
+    registering = false;
+  }
 }
 
 export async function updateBusiness(id: Id, patch: Partial<Business>): Promise<boolean> {

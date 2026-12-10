@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { enterDemo, isMobileProject } from './helpers';
+import { enterDemo, isMobileProject, toastEl } from './helpers';
 import { THEMES } from '../../src/lib/themes';
 
 test('8개 테마 실제 전환: 메뉴·버튼·선택 색 반영, 의미색 고정, 새로고침 후 유지', async ({ page }, info) => {
@@ -76,5 +76,5 @@ test('데이터 내보내기(JSON·CSV), DEMO 초기화', async ({ page }) => {
   await page.getByTestId('demo-reset').click();
   await expect(page.getByTestId('demo-reset')).toContainText('한 번 더');
   await page.getByTestId('demo-reset').click();
-  await expect(page.getByTestId('home')).toBeVisible();
+  await expect(toastEl(page)).toContainText('처음 상태로 되돌렸어요');
 });

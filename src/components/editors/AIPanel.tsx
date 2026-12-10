@@ -6,11 +6,18 @@
 import { useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ChevronRight, Info, RefreshCw, Sparkles } from 'lucide-react';
-import { AI_ACTIONS, runAIAction, type AIItem } from '@/lib/ai';
+import { AI_ACTIONS, runAIAction, type AIActionId, type AIItem } from '@/lib/ai';
 import { useData } from '@/lib/store';
 import { ui, useUI } from '@/lib/ui';
 import { Overlay } from '../ui/Overlay';
-import { Button, cx } from '../ui/primitives';
+import { Button, cx, Segmented } from '../ui/primitives';
+
+/** AI 기능 3종을 한 패널에서 탭으로 전환 */
+const AI_TABS: { value: AIActionId; label: string; testId: string }[] = [
+  { value: 'ai.today_briefing', label: '오늘 브리핑', testId: 'ai-tab-briefing' },
+  { value: 'ai.priority', label: '우선순위', testId: 'ai-tab-priority' },
+  { value: 'ai.followup_check', label: '누락 점검', testId: 'ai-tab-followup' },
+];
 
 const TONE_DOT: Record<AIItem['tone'], string> = {
   danger: 'bg-danger',
@@ -69,15 +76,28 @@ export function AIPanel() {
           <span className="grid h-8 w-8 place-items-center rounded-xl bg-ai-soft text-ai">
             <Sparkles size={18} aria-hidden="true" />
           </span>
-          {def?.label}
+          AI 정리
         </span>
       }
       testId="ai-panel"
       size="lg"
       afterCloseRef={after}
     >
+      {st.actionId && (
+        <div className="mb-5">
+          <Segmented<AIActionId>
+            label="AI 기능"
+            testId="ai-tabs"
+            full
+            value={st.actionId}
+            onChange={(v) => ui.openAI(v)}
+            options={AI_TABS}
+          />
+        </div>
+      )}
       {result && (
         <div className="space-y-5" data-testid="ai-result" data-action={result.actionId}>
+          <p className="sr-only">{def?.label}</p>
           <div className="flex flex-wrap items-center gap-2">
             <AIModeTag />
             <span className="tnum text-[0.8125rem] text-ink-3">
@@ -97,14 +117,14 @@ export function AIPanel() {
           {result.sections.map((sec) => (
             <section key={sec.title} aria-label={sec.title}>
               <h3 className="mb-2 text-[0.9375rem] font-bold text-ink-2">{sec.title}</h3>
-              <ul className="divide-y divide-line overflow-hidden rounded-2xl ring-1 ring-line">
+              <ul className="divide-y divide-line overflow-hidden rounded-2xl bg-surface-2/60">
                 {sec.items.map((it) => (
                   <li key={it.key}>
                     <button
                       type="button"
                       onClick={() => openTarget(it)}
                       disabled={!it.target}
-                      className="press flex w-full items-start gap-3 bg-surface px-4 py-3.5 text-left hover:bg-surface-2 disabled:cursor-default"
+                      className="tap flex w-full items-start gap-3 px-4 py-3.5 text-left disabled:cursor-default"
                       data-testid="ai-item"
                     >
                       <span className={cx('mt-2 h-2 w-2 shrink-0 rounded-full', TONE_DOT[it.tone])} aria-hidden="true" />
