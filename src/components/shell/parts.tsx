@@ -1,14 +1,16 @@
 'use client';
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { ChevronRight } from 'lucide-react';
+import { useState } from 'react';
+import { ChevronRight, Cloud, HardDrive, Smartphone } from 'lucide-react';
 import { formatClock } from '@/lib/dates';
 import { useNow } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { NAV_ITEMS, activeNavId } from '@/lib/nav';
 import { alive, sortBusinesses } from '@/lib/domain';
 import { BizIcon } from '../biz/visual';
-import { cx } from '../ui/primitives';
+import { Overlay, useOverlayAfterClose } from '../ui/Overlay';
+import { Button, cx } from '../ui/primitives';
 
 export function LogoMark({ size = 30 }: { size?: number }) {
   return (
@@ -48,32 +50,85 @@ export function HeaderClock({ className }: { className?: string }) {
   );
 }
 
+/**
+ * 저장 위치 표시. 누르면 '이 기록은 어디에 저장되나요?'를 짧게 알려 준다(DEMO와 실제 운영의 차이).
+ * 휴대폰에서 적은 체험 기록이 PC에 보이지 않는 이유를 사용자가 바로 이해하도록(4차, D44).
+ */
 export function ModeBadge({ compact }: { compact?: boolean }) {
   const mode = useData((s) => s.mode);
   const exp = useData((s) => s.experience);
+  const [open, setOpen] = useState(false);
   if (!mode) return null;
   const demo = mode === 'demo';
   const sample = demo && exp === 'sample';
   const label = demo ? (sample ? (compact ? 'DEMO · 예시' : 'DEMO · 예시 데이터') : compact ? 'DEMO · 기본' : 'DEMO · 기본 체험') : compact ? '실제 운영' : '실제 운영 데이터';
   return (
-    <span
-      data-testid="mode-badge"
-      data-experience={demo ? (exp ?? 'basic') : undefined}
-      title={
-        demo
-          ? sample
-            ? '예시 데이터로 둘러보는 중이에요 (이 브라우저에만 저장, 실제 데이터와 분리)'
-            : '기본 체험 중이에요 (이 브라우저에만 저장, 실제 데이터와 분리)'
-          : '실제 운영 데이터 (서버 저장)'
-      }
-      className={cx(
-        'inline-flex min-h-6 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem] font-bold',
-        demo ? 'bg-warning-soft text-warning' : 'bg-success-soft text-success',
+    <>
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        aria-haspopup="dialog"
+        data-testid="mode-badge"
+        data-experience={demo ? (exp ?? 'basic') : undefined}
+        title={demo ? '이 브라우저에만 저장돼요. 눌러서 자세히 보기' : '서버에 저장돼요. 눌러서 자세히 보기'}
+        className={cx(
+          'press relative inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem] font-bold',
+          // 보이는 크기는 작게, 누르는 영역은 44px
+          'after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[""]',
+          demo ? 'bg-warning-soft text-warning' : 'bg-success-soft text-success',
+        )}
+      >
+        <span className={cx('h-1.5 w-1.5 rounded-full', demo ? 'bg-warning' : 'bg-success')} aria-hidden="true" />
+        {label}
+      </button>
+      <ModeInfo open={open} onClose={() => setOpen(false)} demo={demo} />
+    </>
+  );
+}
+
+function ModeInfo({ open, onClose, demo }: { open: boolean; onClose: () => void; demo: boolean }) {
+  const router = useRouter();
+  const after = useOverlayAfterClose();
+  const lines = demo
+    ? [
+        { icon: HardDrive, text: '지금은 체험(DEMO)이에요. 업무·일정·메모는 이 기기의 이 브라우저에만 저장돼요.' },
+        { icon: Smartphone, text: '그래서 휴대폰에서 적은 내용은 PC에 보이지 않아요. 반대도 같아요.' },
+        { icon: Cloud, text: '실제 운영(서버 연결)을 시작하면 로그인한 모든 기기에서 같은 기록을 봐요. 체험 기록은 자동으로 옮겨지지 않아요.' },
+      ]
+    : [
+        { icon: Cloud, text: '실제 운영 데이터예요. 서버에 저장되어 로그인한 PC·휴대폰에서 같은 기록을 봐요.' },
+        { icon: Smartphone, text: '다른 기기에서 바꾼 내용은 화면으로 돌아오거나 1분마다 자동으로 반영돼요.' },
+      ];
+  return (
+    <Overlay open={open} onClose={onClose} title={demo ? '이 기록은 이 브라우저에만 있어요' : '서버에 저장되는 실제 기록이에요'} testId="mode-info" afterCloseRef={after}>
+      <ul className="space-y-3.5 pb-1">
+        {lines.map((l) => (
+          <li key={l.text} className="flex items-start gap-3">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-ink-2">
+              <l.icon size={18} aria-hidden="true" />
+            </span>
+            <p className="pt-1.5 text-[1rem] leading-relaxed text-ink-2">{l.text}</p>
+          </li>
+        ))}
+      </ul>
+      {demo && (
+        <div className="mt-5 grid gap-2 sm:grid-cols-2">
+          <Button
+            variant="soft"
+            onClick={() => {
+              after.current = () => router.push('/settings#s-data');
+              onClose();
+            }}
+            data-testid="mode-info-backup"
+          >
+            백업·복원 열기
+          </Button>
+          <Button variant="ghost" onClick={onClose}>
+            확인
+          </Button>
+        </div>
       )}
-    >
-      <span className={cx('h-1.5 w-1.5 rounded-full', demo ? 'bg-warning' : 'bg-success')} aria-hidden="true" />
-      {label}
-    </span>
+    </Overlay>
   );
 }
 

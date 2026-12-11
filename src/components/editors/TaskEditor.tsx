@@ -277,6 +277,7 @@ export function TaskEditor() {
     if (st.open) setKey((k) => k + 1);
   }
   const missing = st.open && st.id && !task;
+  // 열린 채로 다른 업무를 열면(토스트 '구분 바꾸기' 등) 폼을 새로 만든다 — 이전 입력이 다른 업무에 저장되지 않게(4차 Red Team)
   return (
     <Overlay
       open={st.open}
@@ -288,7 +289,7 @@ export function TaskEditor() {
       {missing ? (
         <p className={cx('py-8 text-center text-ink-3')}>삭제되었거나 찾을 수 없는 업무예요.</p>
       ) : (
-        <TaskForm key={key} task={task} preset={st.preset} onDone={ui.closeTask} />
+        <TaskForm key={`${key}:${st.id ?? 'new'}`} task={task} preset={st.preset} onDone={ui.closeTask} />
       )}
     </Overlay>
   );

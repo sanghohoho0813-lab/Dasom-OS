@@ -9,6 +9,7 @@ import { LayoutGrid, Menu, MonitorSmartphone, Plus, Settings2, X } from 'lucide-
 import { NAV_ITEMS, activeNavId } from '@/lib/nav';
 import { useData } from '@/lib/store';
 import { ui, useUI } from '@/lib/ui';
+import { currentOwnerPreset } from '../OwnerFilter';
 import { Overlay } from '../ui/Overlay';
 import { Button, cx } from '../ui/primitives';
 import { Breadcrumb, HeaderClock, Logo, ModeBadge, NavList } from './parts';
@@ -125,7 +126,7 @@ export function DesktopHeader() {
       >
         <Settings2 size={21} aria-hidden="true" />
       </button>
-      <Button size="sm" icon={Plus} onClick={() => ui.newTask()} data-testid="header-add-task">
+      <Button size="sm" icon={Plus} onClick={() => ui.newTask(currentOwnerPreset())} data-testid="header-add-task">
         업무 추가
       </Button>
     </header>

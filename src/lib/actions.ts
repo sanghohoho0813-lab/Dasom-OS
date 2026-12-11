@@ -62,7 +62,8 @@ function sanitizeTask<T extends Partial<Task>>(p: T): T {
   return out;
 }
 
-export async function addTask(input: TaskInput): Promise<Task | null> {
+/** silent: 부르는 쪽이 저장 안내를 직접 띄울 때(빠른 추가의 '구분 바꾸기' 버튼 등) */
+export async function addTask(input: TaskInput, opts: { silent?: boolean } = {}): Promise<Task | null> {
   const clean = sanitizeTask(input);
   if (!clean.title) {
     toast('업무 제목을 입력해 주세요.', { tone: 'error' });
@@ -70,7 +71,7 @@ export async function addTask(input: TaskInput): Promise<Task | null> {
   }
   const row = makeTask(clean);
   const saved = await createRow('tasks', row);
-  if (saved) toast('업무를 등록했어요.');
+  if (saved && !opts.silent) toast('업무를 등록했어요.');
   return saved;
 }
 

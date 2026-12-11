@@ -111,8 +111,9 @@ export function BackupRestore({ experienceLabel }: { experienceLabel: string }) 
               형식이 맞지 않는 항목 {state.backup.skipped}개는 빼고 가져와요.
             </p>
           )}
-          <p className="mt-2 text-[0.9375rem] leading-relaxed text-ink-2">
-            지금 보고 있는 &lsquo;{experienceLabel}&rsquo; 기록을 이 내용으로 바꿔요. 바꾼 뒤 바로 되돌릴 수 있어요. 이 브라우저에만 저장돼요.
+          <p className="mt-2 text-[0.9375rem] leading-relaxed text-ink-2" data-testid="import-replace-note">
+            지금 보고 있는 &lsquo;{experienceLabel}&rsquo; 기록에 <span className="font-semibold text-ink">합치지 않고 통째로 바꿔요</span>. 파일에
+            없는 지금 기록은 사라지지만, 바꾼 뒤 바로 되돌릴 수 있어요. 이 브라우저에만 저장돼요.
           </p>
           <div className="mt-3 grid gap-2 sm:grid-cols-2">
             <Button onClick={() => void apply()} disabled={busy} data-testid="import-apply">

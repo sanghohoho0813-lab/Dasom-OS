@@ -96,10 +96,20 @@ export function BizIcon({ biz, size = 'md' }: { biz: Pick<Business, 'icon' | 'co
   const Icon = biz ? (BIZ_ICONS[biz.icon] ?? Building2) : User;
   const c = biz ? (BIZ_COLORS[biz.color] ?? BIZ_COLORS.violet) : BIZ_COLORS.slate;
   const box = size === 'lg' ? 'h-14 w-14 rounded-[18px]' : size === 'sm' ? 'h-10 w-10 rounded-[14px]' : 'h-11 w-11 rounded-2xl';
-  const px = size === 'lg' ? 27 : size === 'sm' ? 20 : 22;
+  const px = size === 'lg' ? 28 : size === 'sm' ? 20 : 22;
+  // 같은 색의 위쪽을 조금 밝게 + 얇은 안쪽 빛 → 평면 색 상자보다 단정한 앱 아이콘 느낌(테두리·그림자 없이)
   return (
-    <span className={cx('grid shrink-0 place-items-center', box)} style={{ background: c.bg, color: c.fg }} aria-hidden="true">
-      <Icon size={px} strokeWidth={1.9} />
+    <span
+      className={cx('grid shrink-0 place-items-center', box)}
+      style={{
+        background: `linear-gradient(160deg, color-mix(in srgb, ${c.bg} 55%, #fff) 0%, ${c.bg} 70%)`,
+        boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.55)',
+        color: c.fg,
+      }}
+      aria-hidden="true"
+      data-biz-icon
+    >
+      <Icon size={px} strokeWidth={2} />
     </span>
   );
 }

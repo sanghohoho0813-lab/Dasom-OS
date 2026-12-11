@@ -4,7 +4,7 @@ import { expandEvents } from '@/lib/domain';
 import { addDays, nowTimeKst, todayKst } from '@/lib/dates';
 import { useData } from '@/lib/store';
 import { toast } from '@/lib/toast';
-import { ui } from '@/lib/ui';
+import { ui, useUI } from '@/lib/ui';
 import { AIPanel } from './AIPanel';
 import { BusinessEditor } from './BusinessEditor';
 import { EventEditor } from './EventEditor';
@@ -56,7 +56,7 @@ function ReminderWatcher() {
           const when = ev.all_day || !ev.start_time ? '내일' : date === today ? `오늘 ${ev.start_time}` : `내일 ${ev.start_time}`;
           toast(`일정 알림 · ${when} ${ev.title}`, {
             duration: 10000,
-            action: { label: '보기', onClick: () => ui.editEvent(ev.id, date) },
+            action: { label: '보기', onClick: () => !useUI.getState().event.open && ui.editEvent(ev.id, date) },
           });
         }
       }

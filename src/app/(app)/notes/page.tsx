@@ -1,25 +1,33 @@
 'use client';
-/** 메모 — 텍스트 중심. 사업체 또는 개인·공통으로 분류하고, 업무로 전환할 수 있다. */
-import { useEffect, useMemo, useState } from 'react';
+/**
+ * 메모 — 텍스트 중심. 사업체 또는 개인·공통으로 분류하고, 업무로 전환할 수 있다.
+ * 주소: ?biz=<id>|self|personal|common (업무·일정과 같은 구분 필터)
+ */
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import { NotebookPen, Search } from 'lucide-react';
 import { addNote } from '@/lib/actions';
-import { alive, sortBusinesses } from '@/lib/domain';
+import { alive, matchesOwner, ownerPresetFor } from '@/lib/domain';
 import { useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
 import { NoteRow } from '@/components/items';
 import { OwnerPicker, type Owner } from '@/components/editors/controls';
+import { filterToOwner, OwnerFilterBar, useCreateFilter, useFilterBusinesses, useOwnerFilterParam } from '@/components/OwnerFilter';
 import { Fab } from '@/components/ui/Fab';
-import { Button, Card, Chip, EmptyState, PageTitle, TextArea } from '@/components/ui/primitives';
+import { Button, Card, EmptyState, PageTitle, TextArea } from '@/components/ui/primitives';
 
 const DRAFT_KEY = 'dasom:note-draft';
 
-export default function NotesPage() {
+function NotesInner() {
   const notes = useData((s) => s.notes);
   const businesses = useData((s) => s.businesses);
   const [body, setBody] = useState('');
-  const [owner, setOwner] = useState<Owner>({ business_id: null, scope: 'personal' });
+  const [filter, setFilter] = useOwnerFilterParam();
+  // 새 메모의 구분: 직접 고르기 전까지는 지금 보고 있는 필터를 따른다(사업체를 보고 있으면 그 사업체)
+  const [picked, setPicked] = useState<Owner | null>(null);
+  const createFilter = useCreateFilter(filter);
+  const owner: Owner = picked ?? filterToOwner(createFilter);
+  const setOwner = (o: Owner) => setPicked(o);
   const [showOwner, setShowOwner] = useState(false);
-  const [filter, setFilter] = useState<string>('all');
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -41,11 +49,9 @@ export default function NotesPage() {
     }
   }, [body]);
 
-  const bizList = useMemo(() => sortBusinesses(alive(businesses).filter((b) => b.status !== 'inactive')), [businesses]);
+  const bizList = useFilterBusinesses(filter);
   const list = useMemo(() => {
-    let l = alive(notes);
-    if (filter === 'personal' || filter === 'common') l = l.filter((n) => !n.business_id && (n.scope ?? 'personal') === filter);
-    else if (filter !== 'all') l = l.filter((n) => n.business_id === filter);
+    let l = alive(notes).filter((n) => matchesOwner(n, filter));
     const needle = q.trim().toLowerCase();
     if (needle) l = l.filter((n) => n.body.toLowerCase().includes(needle));
     return l.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated_at.localeCompare(a.updated_at));
@@ -59,6 +65,7 @@ export default function NotesPage() {
     if (saved) {
       setBody('');
       setShowOwner(false);
+      setPicked(null);
     }
   };
 
@@ -94,7 +101,7 @@ export default function NotesPage() {
         <div className="mt-3 flex items-center gap-2">
           {!showOwner && (
             <button type="button" onClick={() => setShowOwner(true)} className="press min-h-11 rounded-xl px-2 text-[0.9375rem] font-semibold text-ink-2 hover:bg-surface-2">
-              구분: {owner.business_id ? (bizList.find((b) => b.id === owner.business_id)?.name ?? '사업체') : owner.scope === 'common' ? '공통' : '개인'}
+              구분: {owner.business_id ? (businesses.find((b) => b.id === owner.business_id)?.name ?? '사업체') : owner.scope === 'common' ? '공통' : '개인'}
             </button>
           )}
           <span className="flex-1" />
@@ -116,25 +123,10 @@ export default function NotesPage() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="메모 검색"
-            className="min-h-12 w-full rounded-2xl bg-surface pl-11 pr-4 text-[1rem] text-ink shadow-1 outline-none ring-1 ring-line focus:ring-2 focus:ring-primary"
+            className="min-h-12 w-full rounded-2xl border border-ctl-edge bg-surface pl-11 pr-4 text-[1rem] text-ink outline-none focus:ring-2 focus:ring-primary"
           />
         </div>
-        <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="group" aria-label="구분">
-          <Chip selected={filter === 'all'} onClick={() => setFilter('all')} className="min-h-9 px-3 text-[0.875rem]">
-            전체
-          </Chip>
-          {bizList.map((b) => (
-            <Chip key={b.id} selected={filter === b.id} onClick={() => setFilter(b.id)} className="min-h-9 px-3 text-[0.875rem]">
-              {b.short_name || b.name}
-            </Chip>
-          ))}
-          <Chip selected={filter === 'personal'} onClick={() => setFilter('personal')} className="min-h-9 px-3 text-[0.875rem]">
-            개인
-          </Chip>
-          <Chip selected={filter === 'common'} onClick={() => setFilter('common')} className="min-h-9 px-3 text-[0.875rem]">
-            공통
-          </Chip>
-        </div>
+        <OwnerFilterBar value={filter} onChange={setFilter} businesses={bizList} />
       </div>
 
       <div className="mt-4">
@@ -151,7 +143,15 @@ export default function NotesPage() {
         )}
       </div>
 
-      <Fab label="메모 추가" onClick={() => ui.newNote()} testId="fab-note" />
+      <Fab label="메모 추가" onClick={() => ui.newNote(ownerPresetFor(createFilter))} testId="fab-note" />
     </div>
+  );
+}
+
+export default function NotesPage() {
+  return (
+    <Suspense fallback={null}>
+      <NotesInner />
+    </Suspense>
   );
 }

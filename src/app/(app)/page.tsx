@@ -21,6 +21,7 @@ import {
   todayTasks,
   waitingNeedingCheck,
   waitingTasks,
+  isCorpNamePending,
 } from '@/lib/domain';
 import { useNow, useToday } from '@/lib/hooks';
 import { usePrefs } from '@/lib/prefs';
@@ -73,10 +74,11 @@ function Metric({
 function BizLine({ b, milestones, tasks, today, simple }: { b: Business; milestones: Milestone[]; tasks: Task[]; today: string; simple: boolean }) {
   const prog = businessProgress(milestones.filter((m) => m.business_id === b.id));
   const next = nextTaskOf(tasks, b.id, today);
+  const pending = isCorpNamePending(b);
   const sub =
     b.status === 'preparing' && prog.total > 0
       ? prog.current
-        ? `설립 준비 · 지금 ${prog.current.title} (${prog.done}/${prog.total})`
+        ? `${pending ? '' : '설립 준비 · '}지금 ${prog.current.title} (${prog.done}/${prog.total})`
         : `설립 단계 모두 완료 (${prog.done}/${prog.total})`
       : next
         ? `다음: ${next.title}`
@@ -87,7 +89,13 @@ function BizLine({ b, milestones, tasks, today, simple }: { b: Business; milesto
         <BizIcon biz={b} size="sm" />
         <span className="row-line-target flex min-h-[64px] min-w-0 flex-1 flex-col justify-center py-2.5 pr-2">
           <span className="truncate text-[1rem] font-semibold text-ink">{b.name}</span>
-          {!simple && <span className="truncate text-[0.875rem] text-ink-3">{sub}</span>}
+          {(pending || !simple) && (
+            <span className="truncate text-[0.875rem] text-ink-3">
+              {pending && <span data-testid="corp-name-pending">법인명 미정</span>}
+              {pending && !simple && ' · '}
+              {!simple && sub}
+            </span>
+          )}
         </span>
       </Link>
       <span className="row-line-target flex shrink-0 items-center gap-1 pr-3 sm:pr-4">
@@ -153,7 +161,7 @@ export default function HomePage() {
             {greeting(hour)}
           </h1>
         </div>
-        <nav aria-label="오늘 요약" className="-mx-3 flex lg:mx-0 lg:w-[460px] lg:shrink-0" data-testid="home-summary">
+        <nav aria-label="오늘 요약" className="flex rounded-[22px] bg-surface p-1.5 lg:w-[460px] lg:shrink-0" data-testid="home-summary">
           <Metric
             href="/tasks?filter=today"
             label="오늘 할 일"
@@ -226,12 +234,13 @@ export default function HomePage() {
                 <RowList>
                   {top.map((p) => (
                     <li key={p.task.id} className="anim-in">
-                      <TaskRow task={p.task} reason={simple ? undefined : p.reasons.slice(0, 2).join(' · ')} large={simple} />
+                      {/* 근거(오늘 마감·중요 등)는 줄 안의 표시와 겹쳐 화면만 길어지므로 'AI 브리핑'에서만 보여 준다 */}
+                      <TaskRow task={p.task} large={simple} />
                     </li>
                   ))}
                 </RowList>
               )}
-              <QuickAdd variant="inline" />
+              <QuickAdd variant="inline" ownerSelectable />
               {!d.briefing.insufficient && !simple && (
                 <button
                   type="button"

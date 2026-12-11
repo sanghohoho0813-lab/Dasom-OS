@@ -33,6 +33,7 @@ import {
   safeUrl,
   STARTBIZ_URL,
   TASK_GROUP_LABEL,
+  isCorpNamePending,
 } from '@/lib/domain';
 import { useToday } from '@/lib/hooks';
 import { useData } from '@/lib/store';
@@ -431,6 +432,8 @@ function DetailInner() {
   const tasks = useData((s) => s.tasks);
   const events = useData((s) => s.events);
   const notes = useData((s) => s.notes);
+  // 예시 데이터 체험에서는 진행 단계가 실제처럼 보이지 않게 한 줄로 알린다(4차)
+  const sample = useData((s) => s.mode === 'demo' && s.experience === 'sample');
   const biz = businesses.find((b) => b.id === id && !b.deleted_at);
 
   const tabParam = sp.get('tab');
@@ -488,10 +491,20 @@ function DetailInner() {
           <h1 className="break-any text-[1.5rem] font-bold leading-tight text-ink lg:text-[1.75rem]" data-testid="biz-title">
             {biz.name}
           </h1>
+          {isCorpNamePending(biz) && (
+            <p className="mt-0.5 text-[0.9375rem] text-ink-3" data-testid="corp-name-pending">
+              법인명 미정
+            </p>
+          )}
           <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[0.875rem] text-ink-3">
             <StatusPill status={biz.status} />
             <span>{KIND_LABEL[biz.kind]}</span>
           </div>
+          {sample && (
+            <p className="mt-1.5 text-[0.875rem] font-semibold text-warning" data-testid="biz-sample-note">
+              예시 데이터 · 실제 진행 현황이 아니에요
+            </p>
+          )}
         </div>
         <IconButton icon={Pencil} label="사업체 정보 수정" onClick={() => ui.editBusiness(biz.id)} data-testid="biz-edit" />
       </header>

@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { ChevronRight, Database, Download, FileSpreadsheet, FlaskConical, LogOut, RotateCcw, Smartphone, Sparkles, Trash2, UserRound } from 'lucide-react';
 import { setDisplayName } from '@/lib/actions';
-import { APP_VERSION } from '@/lib/version';
+import { APP_VERSION, BUILD_SHA, BUILD_TIME } from '@/lib/version';
 import { AI_ACTIONS } from '@/lib/ai';
 import { setDemoCookie } from '@/lib/boot';
 import { relativeTime, todayKst } from '@/lib/dates';
@@ -321,7 +321,22 @@ export default function SettingsPage() {
         )}
       </Section>
 
-      <p className="pb-4 text-center text-[0.8125rem] text-ink-3">DASOM OS {APP_VERSION} · 개발 미래AI랩</p>
+      <div className="pb-4 text-center text-[0.8125rem] text-ink-3" data-testid="app-info">
+        <p>DASOM OS {APP_VERSION} · 개발 미래AI랩</p>
+        <p className="mt-0.5 tabular-nums" data-testid="build-id" title={BUILD_TIME ? `빌드 ${BUILD_TIME}` : undefined}>
+          빌드 {BUILD_SHA}
+          {BUILD_TIME && ` · ${buildTimeKst(BUILD_TIME)}`}
+        </p>
+      </div>
     </div>
   );
+}
+
+/** 빌드 시각을 한국 시간 'YYYY.MM.DD HH:mm'으로 */
+function buildTimeKst(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const k = new Date(d.getTime() + 9 * 3600_000);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${k.getUTCFullYear()}.${p(k.getUTCMonth() + 1)}.${p(k.getUTCDate())} ${p(k.getUTCHours())}:${p(k.getUTCMinutes())}`;
 }

@@ -1,39 +1,69 @@
 'use client';
-import { useRef, useState } from 'react';
-import { ArrowUp, Plus } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
+import { ArrowUp, ChevronDown, Plus } from 'lucide-react';
 import { addTask } from '@/lib/actions';
-import { ui } from '@/lib/ui';
+import { alive, sortBusinesses } from '@/lib/domain';
+import { useData } from '@/lib/store';
+import { toast } from '@/lib/toast';
+import { ui, useUI } from '@/lib/ui';
 import type { Task } from '@/lib/types';
+import { BIZ_COLORS } from './biz/visual';
+import type { Owner } from './editors/controls';
+import { filterToOwner, OwnerSheet, ownerToFilter } from './OwnerFilter';
 import { cx } from './ui/primitives';
 
 /**
- * 한 줄 빠른 업무 추가 — 제목 입력 후 Enter (구분·마감은 '자세히'에서)
+ * 한 줄 빠른 업무 추가 — 제목 입력 후 Enter (마감 등은 '자세히'에서)
  * - card: 단독 입력 상자
  * - inline: 목록 카드의 마지막 줄 (홈 '먼저 할 일' 아래)
+ * - ownerSelectable: 홈처럼 구분이 정해지지 않은 곳. 기본은 개인, 버튼 하나로 사업체·공통을 고른다(고른 값은 다음 입력에도 유지).
+ * 저장 안내에 '구분 바꾸기'를 두어 등록한 뒤에도 바로 다른 사업체로 옮길 수 있다.
  */
 export function QuickAdd({
   preset,
-  placeholder = '할 일을 적고 Enter',
+  placeholder,
   testId = 'quick-add',
   variant = 'card',
+  ownerSelectable = false,
 }: {
   preset?: Partial<Task>;
   placeholder?: string;
   testId?: string;
   variant?: 'card' | 'inline';
+  ownerSelectable?: boolean;
 }) {
   const [title, setTitle] = useState('');
   const [busy, setBusy] = useState(false);
+  const [owner, setOwner] = useState<Owner>({ business_id: null, scope: 'personal' });
+  const [sheet, setSheet] = useState(false);
+  const all = useData((s) => s.businesses);
+  const bizList = useMemo(() => sortBusinesses(alive(all).filter((b) => b.status !== 'inactive')), [all]);
   const ref = useRef<HTMLInputElement>(null);
+  const ownerBiz = ownerSelectable && owner.business_id ? bizList.find((b) => b.id === owner.business_id) : undefined;
+  // 고른 사업체가 그사이 삭제·쉬는 상태가 되면 개인으로 저장한다(없는 사업체에 묶이지 않게)
+  const ownerFields: Partial<Task> = !ownerSelectable ? {} : owner.business_id && !ownerBiz ? { business_id: null, scope: 'personal' } : owner;
+  const labelOf = (t: Task) => {
+    const b = t.business_id ? all.find((x) => x.id === t.business_id) : undefined;
+    return b ? b.short_name || b.name : t.scope === 'common' ? '공통' : '개인';
+  };
   const submit = async () => {
     const t = title.trim();
     if (!t || busy) return;
     setBusy(true);
-    const saved = await addTask({ ...preset, title: t });
+    const saved = await addTask({ ...preset, ...ownerFields, title: t }, { silent: true });
     setBusy(false);
     if (saved) {
       setTitle('');
       ref.current?.focus();
+      toast(`업무를 등록했어요 · ${labelOf(saved)}`, {
+        action: {
+          label: '구분 바꾸기',
+          // 업무 시트에 다른 내용을 쓰는 중이면 바꾸지 않는다(쓰던 내용 보호)
+          onClick: () => {
+            if (!useUI.getState().task.open) ui.editTask(saved.id);
+          },
+        },
+      });
     }
   };
   const has = !!title.trim();
@@ -62,17 +92,36 @@ export function QuickAdd({
         ref={ref}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        placeholder={placeholder}
+        // 구분 버튼이 있으면 입력칸이 좁아지므로 짧은 안내(360px에서 잘리지 않게)
+        placeholder={placeholder ?? (ownerSelectable ? '할 일 추가' : '할 일을 적고 Enter')}
         maxLength={200}
         enterKeyHint="done"
         autoComplete="off"
         className="min-h-11 min-w-0 flex-1 bg-transparent pl-1 text-[1rem] text-ink outline-none"
         data-testid={`${testId}-input`}
       />
+      {ownerSelectable && (
+        <button
+          type="button"
+          onClick={() => setSheet(true)}
+          aria-haspopup="dialog"
+          aria-label={`구분: ${ownerBiz ? ownerBiz.name : owner.scope === 'common' ? '공통' : '개인'} (바꾸기)`}
+          className="press inline-flex min-h-11 max-w-[6.5rem] shrink-0 items-center gap-1 rounded-xl px-2 text-[0.875rem] font-semibold text-ink-2 hover:bg-surface-2"
+          data-testid={`${testId}-owner`}
+        >
+          <span
+            className="h-2 w-2 shrink-0 rounded-full"
+            style={{ background: ownerBiz ? (BIZ_COLORS[ownerBiz.color] ?? BIZ_COLORS.violet).fg : 'var(--n-text-3)' }}
+            aria-hidden="true"
+          />
+          <span className="truncate">{ownerBiz ? ownerBiz.short_name || ownerBiz.name : owner.scope === 'common' ? '공통' : '개인'}</span>
+          <ChevronDown size={15} className="shrink-0 text-ink-3" aria-hidden="true" />
+        </button>
+      )}
       <button
         type="button"
         onClick={() => {
-          ui.newTask({ ...preset, title: title.trim() || undefined } as Partial<Task>);
+          ui.newTask({ ...preset, ...ownerFields, title: title.trim() || undefined } as Partial<Task>);
           setTitle('');
         }}
         className="press min-h-11 shrink-0 rounded-xl px-2.5 text-[0.875rem] font-semibold text-ink-3 hover:bg-surface-2 hover:text-ink-2"
@@ -91,6 +140,20 @@ export function QuickAdd({
       >
         <ArrowUp size={20} strokeWidth={2.2} aria-hidden="true" />
       </button>
+      {ownerSelectable && (
+        <OwnerSheet
+          open={sheet}
+          onClose={() => setSheet(false)}
+          title="어디에 등록할까요?"
+          businesses={bizList}
+          selected={ownerToFilter(owner)}
+          onPick={(f) => {
+            setOwner(filterToOwner(f));
+            ref.current?.focus({ preventScroll: true });
+          }}
+          testId="quick-owner-sheet"
+        />
+      )}
     </form>
   );
 }

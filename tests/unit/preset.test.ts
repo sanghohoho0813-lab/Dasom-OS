@@ -328,3 +328,117 @@ describe('체험 초기화 백업 보호', () => {
     expect(await repo.reset!()).toBeNull();
   });
 });
+
+describe('4차: 확정 이름 유지 · AX 주소 보완 분리 (D41)', () => {
+  const NAMED = parsePreset(JSON.stringify([{ name: '시험 사업체 일', ax_url: 'https://ax.example.com' }, { name: '시험 사업체 이' }, { name: '시험 사업체 삼' }, null, null])).list;
+  const AX = NAMED[0].ax_url;
+
+  it('사용자가 직접 바꾼 이름은 프리셋(자리표시·실제 이름 모두)이 덮지 않는다', async () => {
+    const repo = createDemoRepo({ experience: 'basic', preset: PRESET_FALLBACK });
+    const s = await repo.load();
+    await repo.update('businesses', s.businesses[0].id, { name: '내가 정한 이름' }, s.businesses[0].version);
+    for (const p of [PRESET_FALLBACK, NAMED]) {
+      const again = await createDemoRepo({ experience: 'basic', preset: p }).load();
+      expect(again.businesses[0].name).toBe('내가 정한 이름');
+    }
+  });
+
+  it('실제 이름이 한 번 반영된 뒤 자리표시 프리셋으로 열어도(옵트인 해제·프리셋 도착 전) 자리표시 이름으로 되돌아가지 않는다', async () => {
+    await createDemoRepo({ experience: 'basic', preset: NAMED }).load();
+    const s = await createDemoRepo({ experience: 'basic', preset: PRESET_FALLBACK }).load();
+    expect(s.businesses.slice(0, 3).map((b) => b.name)).toEqual(['시험 사업체 일', '시험 사업체 이', '시험 사업체 삼']);
+    expect(s.businesses[0].external_ax_url).toBe(AX);
+  });
+
+  it('같은 이름이 이미 있어도(사용자가 직접 입력) AX 주소는 비어 있을 때 한 번 채운다', async () => {
+    const repo = createDemoRepo({ experience: 'basic', preset: PRESET_FALLBACK });
+    const s = await repo.load();
+    await repo.update('businesses', s.businesses[0].id, { name: '시험 사업체 일' }, s.businesses[0].version);
+    const after = await createDemoRepo({ experience: 'basic', preset: NAMED }).load();
+    expect(after.businesses[0]).toMatchObject({ name: '시험 사업체 일', external_ax_url: AX });
+  });
+
+  it('사용자가 지운 AX 주소는 새로고침·재접속해도 다시 채우지 않고, 직접 넣은 주소는 바꾸지 않는다', async () => {
+    const repo = createDemoRepo({ experience: 'basic', preset: NAMED });
+    const s = await repo.load();
+    const b0 = s.businesses[0];
+    expect(b0.external_ax_url).toBe(AX);
+    await repo.update('businesses', b0.id, { external_ax_url: null }, b0.version);
+    for (let i = 0; i < 2; i++) {
+      const again = await createDemoRepo({ experience: 'basic', preset: NAMED }).load();
+      expect(again.businesses[0].external_ax_url).toBeNull();
+    }
+    const r2 = createDemoRepo({ experience: 'basic', preset: NAMED });
+    const cur = (await r2.load()).businesses[0];
+    await r2.update('businesses', cur.id, { external_ax_url: 'https://my.example.com' }, cur.version);
+    expect((await createDemoRepo({ experience: 'basic', preset: NAMED }).load()).businesses[0].external_ax_url).toBe('https://my.example.com');
+  });
+
+  it('지운 AX 주소는 초기화·복원 후 되돌리기로 돌아온 사업체에도 다시 채우지 않는다(Red Team)', async () => {
+    const repo = createDemoRepo({ experience: 'basic', preset: NAMED });
+    const s = await repo.load();
+    const b0 = s.businesses[0];
+    await repo.update('businesses', b0.id, { external_ax_url: null }, b0.version);
+    // 초기화 → 새로 연 화면(새 사업체 id) → 되돌리기
+    const token = (await repo.reset!()) || null;
+    expect((await repo.load()).businesses[0].external_ax_url).toBe(AX); // 초기화한 새 기록은 처음 상태
+    expect(await repo.restoreReset!(token)).toBe(true);
+    const back = await createDemoRepo({ experience: 'basic', preset: NAMED }).load();
+    expect(back.businesses[0].id).toBe(b0.id);
+    expect(back.businesses[0].external_ax_url).toBeNull();
+    // 백업 파일로 바꾸기 → 새로 연 화면 → 되돌리기
+    const cur = await repo.load();
+    const t2 = await repo.replaceAll!({ ...cur, businesses: cur.businesses.map((b) => ({ ...b, id: `${b.id}x` })) });
+    await createDemoRepo({ experience: 'basic', preset: NAMED }).load();
+    expect(await repo.restoreReset!(t2)).toBe(true);
+    expect((await createDemoRepo({ experience: 'basic', preset: NAMED }).load()).businesses[0].external_ax_url).toBeNull();
+  });
+
+  it('관리자가 프리셋 주소를 바꾸면, 주소가 비어 있을 때만 새 주소를 한 번 채운다', async () => {
+    const repo = createDemoRepo({ experience: 'basic', preset: NAMED });
+    const s = await repo.load();
+    await repo.update('businesses', s.businesses[0].id, { external_ax_url: null }, s.businesses[0].version);
+    const moved = parsePreset(JSON.stringify([{ name: '시험 사업체 일', ax_url: 'https://ax2.example.com' }])).list;
+    expect((await createDemoRepo({ experience: 'basic', preset: moved }).load()).businesses[0].external_ax_url).toBe(moved[0].ax_url);
+    expect(moved[0].ax_url).not.toBe(AX);
+  });
+
+  it('초기화·체험 전환 뒤에도 실제 이름과 AX 주소가 유지된다(프리셋 기준)', async () => {
+    const repo = createDemoRepo({ experience: 'basic', preset: NAMED });
+    await repo.load();
+    await repo.insert('tasks', { ...buildSampleSeed(NAMED).tasks[0], business_id: null, title: '내 기록' });
+    await repo.reset!();
+    const s = await repo.load();
+    expect(s.businesses.map((b) => b.name).slice(0, 3)).toEqual(['시험 사업체 일', '시험 사업체 이', '시험 사업체 삼']);
+    expect(s.businesses[0].external_ax_url).toBe(AX);
+    const sample = await createDemoRepo({ experience: 'sample', preset: NAMED }).load();
+    expect(sample.businesses[0].name).toBe('시험 사업체 일');
+    expect((await createDemoRepo({ experience: 'basic', preset: NAMED }).load()).businesses[0].name).toBe('시험 사업체 일');
+  });
+
+  it('자리표시 이름이 든 백업을 복원해도, 실제 이름 프리셋이 있으면 다시 실제 이름으로 보인다(사용자 이름은 그대로)', async () => {
+    const repo = createDemoRepo({ experience: 'basic', preset: NAMED });
+    await repo.load();
+    const file = buildBasicSeed(PRESET_FALLBACK);
+    file.businesses[2].name = '사용자 이름';
+    await repo.replaceAll!(file);
+    const s = await repo.load();
+    expect(s.businesses.map((b) => b.name).slice(0, 3)).toEqual(['시험 사업체 일', '시험 사업체 이', '사용자 이름']);
+  });
+
+  it('LIVE 첫 등록은 프리셋 이름·AX 주소 그대로 만든다', () => {
+    const plan = planPresetRegistration(NAMED, NAMED.map((p) => ({ slot: p.slot, name: p.name, selected: true })), []);
+    expect(plan.businesses[0]).toMatchObject({ name: '시험 사업체 일', external_ax_url: AX });
+  });
+});
+
+describe('4차: 법인명 미정 표시 (D42)', () => {
+  it('신설법인이 자리표시·가칭 이름이면 true, 정식 이름이나 기존 사업체면 false', async () => {
+    const { isCorpNamePending } = await import('@/lib/domain');
+    expect(isCorpNamePending({ kind: 'new_corp', name: 'AX 신설법인' })).toBe(true);
+    expect(isCorpNamePending({ kind: 'new_corp', name: '화장품 신설법인' })).toBe(true);
+    expect(isCorpNamePending({ kind: 'new_corp', name: '시험법인(가칭)' })).toBe(true);
+    expect(isCorpNamePending({ kind: 'new_corp', name: '주식회사 시험법인' })).toBe(false);
+    expect(isCorpNamePending({ kind: 'existing', name: '운영 사업체 A' })).toBe(false);
+  });
+});

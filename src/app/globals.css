@@ -82,6 +82,7 @@ html[data-font='lg'] {
   --color-ink-3: var(--n-text-3);
   --color-line: var(--n-border);
   --color-line-strong: var(--n-border-strong);
+  --color-ctl-edge: var(--t-ctl-edge, transparent);
 
   --color-primary: var(--t-primary);
   --color-primary-fg: var(--t-primary-fg);
@@ -305,6 +306,19 @@ html[data-font='lg'] {
 /* 새로 생긴 항목·펼쳐지는 입력칸 */
 @utility anim-in {
   animation: row-in 200ms var(--ease-out) both;
+}
+/* 화면 전환: 새 화면이 아주 짧게 나타난다(움직임 줄이기 설정이면 즉시).
+   transform은 쓰지 않는다 — 화면 안의 고정 버튼(+)이 움직이는 동안 제자리를 벗어나기 때문 */
+@keyframes page-in {
+  from {
+    opacity: 0.001;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@utility anim-page {
+  animation: page-in 180ms var(--ease-out) both;
 }
 @layer components {
   .skeleton {

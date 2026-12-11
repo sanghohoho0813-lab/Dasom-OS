@@ -1,7 +1,7 @@
 'use client';
 import { Suspense, useEffect, useMemo, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { CloudOff, RefreshCw } from 'lucide-react';
 import { bootPrefs, ensureData, NOT_CONFIGURED } from '@/lib/boot';
 import { useIsDesktop, useMounted, useRenderContext } from '@/lib/hooks';
@@ -125,7 +125,9 @@ function AppFrame({ children, inFrame }: { children: ReactNode; inFrame: boolean
         id="main"
         className="mx-auto w-full max-w-[1180px] px-4 pb-[calc(var(--bottom-nav-h)+28px+env(safe-area-inset-bottom))] pt-3 sm:px-6 lg:px-10 lg:pb-14 lg:pt-7"
       >
-        <DataGate>{children}</DataGate>
+        <DataGate>
+          <PageEnter>{children}</PageEnter>
+        </DataGate>
       </main>
       <BottomNav />
       <NavDrawer />
@@ -158,4 +160,14 @@ export function AppShell({ children }: { children: ReactNode }) {
     return <PreviewStage key={view} view={view} />;
   }
   return <AppFrame inFrame={ctx === 'previewFrame'}>{children}</AppFrame>;
+}
+
+/** 화면(주소)이 바뀔 때만 짧게 떠오르는 전환. 같은 화면의 필터·검색(주소 조건)에는 다시 움직이지 않는다 */
+function PageEnter({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  return (
+    <div key={pathname} className="anim-page">
+      {children}
+    </div>
+  );
 }

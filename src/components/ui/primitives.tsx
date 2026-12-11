@@ -109,8 +109,8 @@ export function Chip({
       type="button"
       aria-pressed={selected}
       className={cx(
-        'press inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full px-4 text-[0.9375rem] font-semibold',
-        selected ? 'bg-primary text-primary-fg' : 'bg-surface text-ink-2 ring-1 ring-line hover:bg-surface-2',
+        'press inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border px-4 text-[0.9375rem] font-semibold',
+        selected ? 'border-transparent bg-primary text-primary-fg' : 'border-ctl-edge bg-surface text-ink-2 hover:bg-surface-2',
         className,
       )}
       {...rest}
@@ -241,12 +241,12 @@ export function EmptyState({
   compact?: boolean;
 }) {
   return (
-    <div className={cx('flex flex-col items-center text-center', compact ? 'py-7' : 'py-14')}>
-      <div className="mb-3 grid h-12 w-12 place-items-center rounded-full bg-surface-2 text-ink-3">
-        <Icon size={24} aria-hidden="true" />
+    <div className={cx('flex flex-col items-center text-center', compact ? 'py-7' : 'py-12')} data-testid="empty-state">
+      <div className="mb-3.5 grid h-14 w-14 place-items-center rounded-[20px] bg-active text-soft-fg">
+        <Icon size={26} strokeWidth={1.9} aria-hidden="true" />
       </div>
-      <p className="text-[1.0625rem] font-bold text-ink">{title}</p>
-      {description && <p className="mt-1 max-w-[300px] text-[0.9375rem] leading-relaxed text-ink-3">{description}</p>}
+      <p className="text-[1.0625rem] font-bold tracking-[-0.01em] text-ink">{title}</p>
+      {description && <p className="mt-1 max-w-[280px] text-[0.9375rem] leading-relaxed text-ink-3">{description}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
   );

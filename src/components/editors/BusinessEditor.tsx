@@ -316,7 +316,7 @@ export function BusinessEditor() {
         <p className="py-8 text-center text-ink-3">삭제되었거나 찾을 수 없는 사업체예요.</p>
       ) : (
         <BusinessForm
-          key={key}
+          key={`${key}:${st.id ?? 'new'}`}
           biz={biz}
           kindPreset={st.preset?.kind}
           onDone={(newId) => {

@@ -140,7 +140,7 @@ export function NoteEditor() {
         <p className="py-8 text-center text-ink-3">삭제되었거나 찾을 수 없는 메모예요.</p>
       ) : (
         <NoteForm
-          key={key}
+          key={`${key}:${st.id ?? 'new'}`}
           note={note}
           preset={st.preset}
           onDone={ui.closeNote}

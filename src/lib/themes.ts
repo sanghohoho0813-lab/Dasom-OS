@@ -42,6 +42,11 @@ export interface ThemeDef {
   softFg: string;
   /** 선택 상태 배경 (soft가 너무 옅은 테마 보정) */
   activeBg: string;
+  /**
+   * 테두리 없는 칩·검색칸의 가장자리 색. 페이지 배경과 칸 배경이 같은 흰색인 테마에서만 쓴다
+   * (그 외 테마는 배경 차이로 구분되므로 투명, 4차 Red Team)
+   */
+  ctlEdge?: string;
 }
 
 export const THEMES: ThemeDef[] = [
@@ -181,6 +186,7 @@ export const THEMES: ThemeDef[] = [
     canvas: '#FFFFFF',
     softFg: '#171B20',
     activeBg: '#EEF0F2',
+    ctlEdge: '#D9DCE1',
   },
 ];
 
@@ -221,6 +227,7 @@ function themeVars(t: ThemeDef): string {
     `--t-soft-fg:${t.softFg}`,
     `--t-active-bg:${t.activeBg}`,
     `--t-canvas:${t.canvas}`,
+    `--t-ctl-edge:${t.ctlEdge ?? 'transparent'}`,
   ].join(';');
 }
 

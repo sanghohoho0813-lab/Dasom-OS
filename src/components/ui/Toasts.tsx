@@ -1,4 +1,5 @@
 'use client';
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
 import { dismissToast, useToasts } from '@/lib/toast';
 import { cx } from './primitives';
 
@@ -19,6 +20,11 @@ export function Toasts() {
             t.tone === 'error' ? 'bg-[#3A1D22] text-white' : 'bg-[#25222C] text-white',
           )}
         >
+          {t.tone === 'error' ? (
+            <AlertCircle size={19} className="shrink-0 text-[#FFB4B4]" aria-hidden="true" />
+          ) : (
+            <CheckCircle2 size={19} className="shrink-0 text-[#C9B5F0]" aria-hidden="true" />
+          )}
           <span className="min-w-0 flex-1">{t.message}</span>
           {t.action && (
             <button
@@ -28,7 +34,7 @@ export function Toasts() {
                 t.action!.onClick();
                 dismissToast(t.id);
               }}
-              className="press -my-1 min-h-10 shrink-0 rounded-xl px-3 font-bold text-[#D9C8F0] hover:bg-white/10"
+              className="press -my-1.5 min-h-11 shrink-0 rounded-xl px-3 font-bold text-[#D9C8F0] hover:bg-white/10"
             >
               {t.action.label}
             </button>

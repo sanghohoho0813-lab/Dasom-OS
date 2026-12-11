@@ -207,7 +207,7 @@ export function EventEditor() {
       {st.id && !ev ? (
         <p className="py-8 text-center text-ink-3">삭제되었거나 찾을 수 없는 일정이에요.</p>
       ) : (
-        <EventForm key={key} ev={ev} preset={st.preset} onDone={ui.closeEvent} />
+        <EventForm key={`${key}:${st.id ?? 'new'}`} ev={ev} preset={st.preset} onDone={ui.closeEvent} />
       )}
     </Overlay>
   );

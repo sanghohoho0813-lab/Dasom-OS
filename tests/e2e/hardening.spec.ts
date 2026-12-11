@@ -94,7 +94,8 @@ test('사업체 삭제 후 뒤로가기 → 삭제된 상세 화면으로 돌아
   await page.goBack();
   await expect(page.getByText('사업체를 찾을 수 없어요')).toHaveCount(0);
   await page.goto('/tasks');
-  await expect(page.getByTestId('biz-chips').getByRole('button', { name: /운영 사업체 B \(휴지통\)/ })).toBeVisible();
+  await page.getByTestId('owner-filter-more').click();
+  await expect(page.getByTestId('owner-sheet').getByTestId('owner-option').filter({ hasText: '운영 사업체 B' })).toContainText('휴지통');
 });
 
 test('모바일 PC 미리보기 도구막대: 360px에서도 가로 넘침 없음', async ({ page }, info) => {

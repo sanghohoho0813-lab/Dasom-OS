@@ -3,7 +3,7 @@
  * 일정 — 단순 월간 달력(월요일 시작) + 선택한 날짜 목록
  * - 업무 마감일은 따로 입력하지 않아도 달력에 함께 보인다(중복 입력 없음)
  * - 간편하게 보기: 이번 주 7일 띠 + 목록
- * - 주소: ?date=YYYY-MM-DD  ?view=week
+ * - 주소: ?date=YYYY-MM-DD  ?view=week  ?biz=<id>|self|personal|common (업무·메모와 같은 구분 필터)
  */
 import { Suspense, useMemo } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -19,7 +19,7 @@ import {
   startOfWeek,
   toISODate,
 } from '@/lib/dates';
-import { alive, expandEvents } from '@/lib/domain';
+import { alive, expandEvents, matchesOwner, ownerPresetFor } from '@/lib/domain';
 import { useToday } from '@/lib/hooks';
 import { usePrefs } from '@/lib/prefs';
 import { useData } from '@/lib/store';
@@ -27,6 +27,7 @@ import { ui } from '@/lib/ui';
 import type { Business } from '@/lib/types';
 import { BIZ_COLORS } from '@/components/biz/visual';
 import { EventRow, RowList, TaskRow } from '@/components/items';
+import { OwnerFilterBar, useCreateFilter, useFilterBusinesses, useOwnerFilterParam } from '@/components/OwnerFilter';
 import { Fab } from '@/components/ui/Fab';
 import { Button, Card, cx, IconButton, PageTitle } from '@/components/ui/primitives';
 
@@ -42,6 +43,10 @@ function CalendarInner() {
   const events = useData((s) => s.events);
   const businesses = useData((s) => s.businesses);
 
+  const [owner, setOwner] = useOwnerFilterParam();
+  const filterBiz = useFilterBusinesses(owner);
+  const showBiz = owner === 'all' || owner === 'self';
+  const newPreset = ownerPresetFor(useCreateFilter(owner));
   const dateParam = sp.get('date');
   const selected = dateParam && isValidISODate(dateParam) ? dateParam : today;
   const weekMode = density === 'simple' || sp.get('view') === 'week';
@@ -62,10 +67,13 @@ function CalendarInner() {
   const rangeEnd = weeks[weeks.length - 1][6];
 
   const bizById = useMemo(() => new Map(businesses.map((b) => [b.id, b] as const)), [businesses]);
-  const occ = useMemo(() => expandEvents(events, rangeStart, rangeEnd), [events, rangeStart, rangeEnd]);
+  const occ = useMemo(
+    () => expandEvents(events.filter((e) => matchesOwner(e, owner)), rangeStart, rangeEnd),
+    [events, owner, rangeStart, rangeEnd],
+  );
   const dueTasks = useMemo(
-    () => alive(tasks).filter((t) => t.due_on && t.due_on >= rangeStart && t.due_on <= rangeEnd),
-    [tasks, rangeStart, rangeEnd],
+    () => alive(tasks).filter((t) => t.due_on && t.due_on >= rangeStart && t.due_on <= rangeEnd && matchesOwner(t, owner)),
+    [tasks, owner, rangeStart, rangeEnd],
   );
 
   const byDay = useMemo(() => {
@@ -105,12 +113,16 @@ function CalendarInner() {
         title="일정"
         actions={
           <div className="hidden lg:block">
-            <Button size="sm" variant="soft" icon={CalendarPlus} onClick={() => ui.newEvent({ date: selected })}>
+            <Button size="sm" variant="soft" icon={CalendarPlus} onClick={() => ui.newEvent({ ...newPreset, date: selected })}>
               일정 추가
             </Button>
           </div>
         }
       />
+
+      <div className="mb-4">
+        <OwnerFilterBar value={owner} onChange={setOwner} businesses={filterBiz} />
+      </div>
 
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
         <Card className="p-3 sm:p-4" data-testid={weekMode ? 'week-strip' : 'month-grid'}>
@@ -207,7 +219,7 @@ function CalendarInner() {
             </h2>
             <button
               type="button"
-              onClick={() => ui.newEvent({ date: selected })}
+              onClick={() => ui.newEvent({ ...newPreset, date: selected })}
               className="press inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg"
               data-testid="day-add-event"
             >
@@ -225,7 +237,7 @@ function CalendarInner() {
                   <RowList label="일정">
                     {dayEvents.map((o) => (
                       <li key={`${o.event.id}:${o.date}`}>
-                        <EventRow ev={o.event} date={o.date} />
+                        <EventRow ev={o.event} date={o.date} showBiz={showBiz} />
                       </li>
                     ))}
                   </RowList>
@@ -238,7 +250,7 @@ function CalendarInner() {
                     <RowList>
                       {dayTasks.map((t) => (
                         <li key={t.id}>
-                          <TaskRow task={t} />
+                          <TaskRow task={t} showBiz={showBiz} />
                         </li>
                       ))}
                     </RowList>
@@ -251,7 +263,7 @@ function CalendarInner() {
         </section>
       </div>
 
-      <Fab label="일정 추가" onClick={() => ui.newEvent({ date: selected })} testId="fab-event" />
+      <Fab label="일정 추가" onClick={() => ui.newEvent({ ...newPreset, date: selected })} testId="fab-event" />
     </div>
   );
 }

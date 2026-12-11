@@ -13,7 +13,7 @@ import {
   startOfWeek,
   todayKst,
 } from './dates';
-import type { Business, CalEvent, ISODate, Milestone, Task, TaskStatus } from './types';
+import type { Business, CalEvent, Id, ISODate, Milestone, PersonalScope, Task, TaskStatus } from './types';
 
 export const WAITING_ALERT_DAYS = 7; // 회신 대기가 이 일수 이상이면 확인 필요
 export const STALE_TASK_DAYS = 14; // 마감 없이 이 일수 이상 변화 없으면 점검 대상
@@ -277,6 +277,42 @@ export function businessProgress(milestones: Milestone[]): {
   const done = ms.filter((m) => m.status === 'done').length;
   const current = ms.find((m) => m.status === 'doing') ?? ms.find((m) => m.status !== 'done') ?? null;
   return { done, total: ms.length, pct: ms.length ? Math.round((done / ms.length) * 100) : 0, current };
+}
+
+/* ───────────── 구분 필터 (업무·일정·메모 공통, 주소 ?biz=) ───────────── */
+
+/**
+ * all = 전체, self = 개인·공통(사업체 없는 기록 모두), personal·common = 각각만, 그 밖의 값 = 사업체 id.
+ * 개인·공통을 함께 보는 것은 보기 방식일 뿐 기록의 분류(scope)는 바꾸지 않는다(D43).
+ */
+export type OwnerFilter = 'all' | 'self' | 'personal' | 'common' | Id;
+
+export function readOwnerFilter(v: string | null | undefined): OwnerFilter {
+  if (!v) return 'all';
+  if (v === 'self' || v === 'personal' || v === 'common') return v;
+  return /^[A-Za-z0-9_-]{1,64}$/.test(v) && v !== 'all' ? v : 'all';
+}
+
+export function matchesOwner(row: { business_id: Id | null; scope?: PersonalScope | null }, f: OwnerFilter): boolean {
+  if (f === 'all') return true;
+  if (f === 'self') return !row.business_id;
+  if (f === 'personal' || f === 'common') return !row.business_id && (row.scope ?? 'personal') === f;
+  return row.business_id === f;
+}
+
+/** 필터를 켠 채 새로 만들 때 기본으로 고를 구분(개인·공통·전체는 개인이 기본) */
+export function ownerPresetFor(f: OwnerFilter): { business_id?: Id; scope?: PersonalScope } {
+  if (f === 'all' || f === 'self') return {};
+  if (f === 'personal' || f === 'common') return { scope: f };
+  return { business_id: f };
+}
+
+/**
+ * 신설법인이 아직 정식 법인명이 아닌 이름(예: 'AX 신설법인', '○○(가칭)')을 쓰는지.
+ * 화면에서 이름 아래 '법인명 미정'을 작게 보여 주는 데만 쓴다. 이름을 바꾸면 자동으로 사라진다(D42).
+ */
+export function isCorpNamePending(b: Pick<Business, 'kind' | 'name'>): boolean {
+  return b.kind === 'new_corp' && /(신설\s*법인|가칭\)?|미정)\s*$/.test(b.name.trim());
 }
 
 export function sortBusinesses(list: Business[]): Business[] {

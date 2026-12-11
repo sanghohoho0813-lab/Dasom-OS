@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Building2, ChevronRight, Plus, User } from 'lucide-react';
 import { moveBusiness } from '@/lib/actions';
-import { alive, businessProgress, isOpen, nextTaskOf, sortBusinesses } from '@/lib/domain';
+import { alive, businessProgress, isCorpNamePending, isOpen, nextTaskOf, sortBusinesses } from '@/lib/domain';
 import { useToday } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
@@ -103,7 +103,10 @@ export default function BusinessesPage() {
                         <span className="truncate text-[1.0625rem] font-bold text-ink">{b.name}</span>
                         {b.status !== 'operating' && <StatusPill status={b.status} />}
                       </span>
-                      <span className="mt-0.5 block truncate text-[0.875rem] text-ink-3">{s.line1}</span>
+                      <span className="mt-0.5 block truncate text-[0.875rem] text-ink-3">
+                        {isCorpNamePending(b) && <span data-testid="corp-name-pending">법인명 미정 · </span>}
+                        {s.line1}
+                      </span>
                       {s.pct !== null && (
                         <span className="mt-2 flex max-w-[240px] gap-1" aria-hidden="true">
                           {Array.from({ length: s.total }).map((_, i) => (

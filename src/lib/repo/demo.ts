@@ -26,6 +26,12 @@ export const demoBackupAtKey = (exp: DemoExperience) => `dasom:demo:v2:${exp}:ba
 /** 처음 상태 그대로(사용자가 아직 아무것도 바꾸지 않음)인지. 이때 초기화하면 기존 백업을 덮어쓰지 않는다 */
 export const demoPristineKey = (exp: DemoExperience) => `dasom:demo:v2:${exp}:pristine`;
 
+/**
+ * 프리셋 AX 주소를 이미 한 번 '제안'한 기록(사업체 id|주소). 체험마다 따로.
+ * 사용자가 그 뒤에 주소를 지우거나 바꾸면 다시 채우지 않기 위해 쓴다(D41).
+ */
+export const demoPresetAxKey = (exp: DemoExperience) => `dasom:demo:v2:${exp}:preset-ax`;
+
 /** 이 브라우저에서 이 체험의 전체 백업 파일을 마지막으로 내려받은 시각(ISO). 데이터가 아니라 안내용 기록 */
 export const demoLastBackupKey = (exp: DemoExperience) => `dasom:demo:v2:${exp}:last-backup`;
 export function readDemoLastBackup(exp: DemoExperience): string | null {
@@ -85,8 +91,9 @@ function parse(raw: string | null): DataSnapshot | null {
 
 /**
  * 자리표시 이름(예전 가상 이름 포함)을 아직 그대로 쓰는 사업체만 프리셋 이름으로 바꾼다.
- * - 사용자가 바꾼 이름·아이콘·주소는 건드리지 않는다.
+ * - 사용자가 바꾼 이름·아이콘은 건드리지 않는다. 프리셋이 자리표시 이름이면 실제 이름을 자리표시로 되돌리지 않는다.
  * - 같은 이름의 사업체가 이미 있으면 바꾸지 않는다(중복 방지).
+ * - AX 주소는 여기서 다루지 않는다 → fillPresetAx (이름이 이미 같아도 주소는 채울 수 있게 분리, D41)
  * @returns 바뀐 것이 있으면 true
  */
 export function adoptPresetNames(snap: DataSnapshot, preset: readonly PresetBusiness[]): boolean {
@@ -108,12 +115,60 @@ export function adoptPresetNames(snap: DataSnapshot, preset: readonly PresetBusi
     // 아이콘·색은 각각 기본값 그대로일 때만 바꾼다(사용자가 고른 값은 유지)
     if (base && b.icon === base.icon) b.icon = p.icon;
     if (base && b.color === base.color) b.color = p.color;
-    if (p.ax_url && !b.external_ax_url) b.external_ax_url = p.ax_url;
     b.version = (b.version ?? 1) + 1;
     b.updated_at = now;
     changed = true;
   }
   return changed;
+}
+
+/**
+ * 프리셋 AX 주소를 같은 이름의 사업체에 한 번만 채운다(이름 바꾸기와 분리).
+ * - 이미 주소가 있으면(사용자가 넣은 주소 포함) 그대로 둔다.
+ * - 한 번 제안한 사업체(id|주소)는 applied에 남겨, 사용자가 일부러 지운 주소를 다시 채우지 않는다.
+ * - 관리자가 프리셋 주소를 새 값으로 바꾸면, 비어 있는 경우에만 새 값을 한 번 채운다.
+ * @returns 데이터가 바뀌었으면 true (applied만 바뀐 경우는 false)
+ */
+export function fillPresetAx(snap: DataSnapshot, preset: readonly PresetBusiness[], applied: Set<string>): boolean {
+  let changed = false;
+  const now = new Date().toISOString();
+  for (const p of preset) {
+    if (!p.ax_url) continue;
+    const b = snap.businesses.find((x) => !x.deleted_at && nameKey(x.name) === nameKey(p.name));
+    if (!b) continue;
+    const mark = `${b.id}|${p.ax_url}`;
+    if (applied.has(mark)) continue;
+    applied.add(mark);
+    if (b.external_ax_url) continue;
+    b.external_ax_url = p.ax_url;
+    b.version = (b.version ?? 1) + 1;
+    b.updated_at = now;
+    changed = true;
+  }
+  return changed;
+}
+
+function readApplied(exp: DemoExperience): Set<string> {
+  try {
+    const v = JSON.parse(localStorage.getItem(demoPresetAxKey(exp)) ?? '[]') as unknown;
+    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(-200) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+/**
+ * 표시는 지우지 않고 오래된 것부터 200개까지만 남긴다.
+ * (지금 데이터 기준으로 정리하면 초기화·복원 뒤 '되돌리기'로 돌아온 사업체의 표시가 사라져,
+ *  사용자가 지운 주소가 다시 채워졌다 — 4차 Red Team)
+ */
+function writeApplied(exp: DemoExperience, applied: Set<string>) {
+  const keep = [...applied].slice(-200);
+  try {
+    localStorage.setItem(demoPresetAxKey(exp), JSON.stringify(keep));
+  } catch {
+    /* 기록 실패 시 다음에 한 번 더 제안될 수 있을 뿐, 사용자 주소는 덮지 않는다(비어 있을 때만 채움) */
+  }
 }
 
 /** 예전(v1) 가상 데이터가 기존 사업체(자리 0~2)에 붙여 두었던 기록 제목. 이 값들은 가상 예시 문구다 */
@@ -211,7 +266,12 @@ export function createDemoRepo(opts: { experience?: DemoExperience; preset?: rea
     experience,
     async load() {
       const s = ensure();
-      if (adoptPresetNames(s, preset)) write(s, 'keep');
+      const applied = readApplied(experience);
+      const before = applied.size;
+      const renamed = adoptPresetNames(s, preset);
+      const filled = fillPresetAx(s, preset, applied);
+      if (renamed || filled) write(s, 'keep');
+      if (applied.size !== before) writeApplied(experience, applied);
       return s;
     },
     async insert<T extends TableName>(table: T, row: RowByTable[T]) {

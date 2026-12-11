@@ -108,7 +108,9 @@ test('검색·구분 필터', async ({ page }) => {
   await page.getByTestId('task-search').fill('없는검색어123');
   await expect(page.getByText("'없는검색어123' 검색 결과가 없어요")).toBeVisible();
   await page.getByTestId('task-search').fill('');
-  await page.getByTestId('biz-chips').getByRole('button', { name: '공통' }).click();
+  // 구분 필터: 공통만은 시트의 상세 선택에서(4차: 업무·일정·메모 공통 필터)
+  await page.getByTestId('owner-filter-more').click();
+  await page.getByTestId('owner-sheet').getByTestId('owner-option').filter({ hasText: '공통만' }).click();
   await expect(page).toHaveURL(/biz=common/);
   const rows = page.getByTestId('task-row');
   await expect(rows.filter({ hasText: '월간 비용 정리' })).toBeVisible(); // 공통 업무
