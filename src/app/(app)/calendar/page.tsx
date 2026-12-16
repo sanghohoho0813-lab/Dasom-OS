@@ -205,7 +205,7 @@ function CalendarInner() {
               마감 업무
             </span>
             {density !== 'simple' && (
-              <button type="button" className="press ml-auto min-h-9 rounded-lg px-1 font-semibold text-ink-2" onClick={() => go(selected, weekMode ? null : 'week')}>
+              <button type="button" className="press ml-auto min-h-11 rounded-lg px-2 font-semibold text-ink-2" onClick={() => go(selected, weekMode ? null : 'week')}>
                 {weekMode ? '월간 보기' : '주간 보기'}
               </button>
             )}
@@ -220,7 +220,7 @@ function CalendarInner() {
             <button
               type="button"
               onClick={() => ui.newEvent({ ...newPreset, date: selected })}
-              className="press inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg"
+              className="press inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg"
               data-testid="day-add-event"
             >
               <CalendarPlus size={17} aria-hidden="true" />이 날 일정

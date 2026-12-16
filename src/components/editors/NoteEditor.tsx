@@ -17,20 +17,14 @@ function NoteForm({ note, preset, onDone, onConverted }: { note?: Note; preset?:
   const [owner, setOwner] = useState<Owner>({ business_id: src?.business_id ?? null, scope: src?.business_id ? null : (src?.scope ?? 'personal') });
   const [pinned, setPinned] = useState(src?.pinned ?? false);
   const [saving, setSaving] = useState(false);
-  const guard = useEditBase('notes', note);
+  const submitEdit = useEditBase('notes', note);
   const converted = useData((s) => (note?.converted_task_id ? s.tasks.find((t) => t.id === note.converted_task_id && !t.deleted_at) : undefined));
 
   const save = async () => {
     if (saving || !body.trim()) return;
     setSaving(true);
     if (note) {
-      const g = guard({ body, pinned, ...owner });
-      if (g.kind !== 'save') {
-        setSaving(false);
-        if (g.kind === 'unchanged') onDone();
-        return;
-      }
-      const ok = await updateNote(note.id, g.patch);
+      const ok = await submitEdit({ body, pinned, ...owner }, (patch) => updateNote(note.id, patch));
       setSaving(false);
       if (ok) onDone();
       return;

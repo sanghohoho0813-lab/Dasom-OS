@@ -123,7 +123,7 @@ function AppFrame({ children, inFrame }: { children: ReactNode; inFrame: boolean
       <DesktopHeader />
       <main
         id="main"
-        className="mx-auto w-full max-w-[1180px] px-4 pb-[calc(var(--bottom-nav-h)+28px+env(safe-area-inset-bottom))] pt-3 sm:px-6 lg:px-10 lg:pb-14 lg:pt-7"
+        className="mx-auto w-full max-w-[1180px] px-4 pb-[calc(var(--bottom-nav-h)+88px+env(safe-area-inset-bottom))] pt-3 sm:px-6 lg:px-10 lg:pb-14 lg:pt-7"
       >
         <DataGate>
           <PageEnter>{children}</PageEnter>

@@ -41,7 +41,10 @@ export default function BusinessesPage() {
     const next = nextTaskOf(tasks, b.id, today);
     if (b.status === 'preparing' && prog.total > 0) {
       return {
-        line1: prog.current ? `지금 ${prog.current.title} · ${prog.done}/${prog.total} 단계 완료` : `설립 단계 모두 완료 · ${prog.done}/${prog.total}`,
+        // 홈 '내 사업체'와 같은 문장(설립 준비 표시는 이 줄 하나로 — 이름 옆 배지와 겹치지 않게)
+        line1: prog.current
+          ? `${isCorpNamePending(b) ? '' : '설립 준비 · '}지금 ${prog.current.title} (${prog.done}/${prog.total})`
+          : `설립 단계 모두 완료 (${prog.done}/${prog.total})`,
         pct: prog.pct,
         done: prog.done,
         total: prog.total,
@@ -55,7 +58,8 @@ export default function BusinessesPage() {
     <div data-testid="businesses-page">
       <PageTitle
         title="사업체"
-        sub={list.some((b) => b.external_ax_url) ? 'AX ↗ 버튼은 외부 AX 시스템을 새 창으로 열어요' : '사업체별 진행 상황과 다음 할 일'}
+        sub={list.some((b) => b.external_ax_url) ? 'AX ↗ 버튼은 외부 AX 시스템을 새 창으로 열어요' : undefined}
+        subClassName="hidden lg:block"
         actions={
           <div className="flex items-center gap-1.5">
             {filter === 'all' && list.length > 1 && (
@@ -101,7 +105,7 @@ export default function BusinessesPage() {
                     <span className="row-line-target flex min-h-[76px] min-w-0 flex-1 flex-col justify-center py-3 pr-2">
                       <span className="flex min-w-0 items-center gap-2">
                         <span className="truncate text-[1.0625rem] font-bold text-ink">{b.name}</span>
-                        {b.status !== 'operating' && <StatusPill status={b.status} />}
+                        {b.status !== 'operating' && s.pct === null && <StatusPill status={b.status} />}
                       </span>
                       <span className="mt-0.5 block truncate text-[0.875rem] text-ink-3">
                         {isCorpNamePending(b) && <span data-testid="corp-name-pending">법인명 미정 · </span>}
@@ -149,7 +153,7 @@ export default function BusinessesPage() {
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-[1.0625rem] font-bold text-ink">개인 · 공통</span>
-            <span className="block text-[0.875rem] text-ink-2">사업체에 속하지 않은 열린 업무 {personalOpen}건</span>
+            <span className="block text-[0.875rem] text-ink-2">사업체 외 열린 업무 {personalOpen}건</span>
           </span>
           <ChevronRight size={19} className="shrink-0 text-ink-3" aria-hidden="true" />
         </Link>

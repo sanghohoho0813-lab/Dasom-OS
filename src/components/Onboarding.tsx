@@ -11,7 +11,6 @@ import { Check, Plus } from 'lucide-react';
 import { registerPresetBusinesses, setDisplayName } from '@/lib/actions';
 import { usePreset } from '@/lib/boot';
 import type { PresetBusiness } from '@/lib/preset';
-import { BUSINESS_STATUS_LABEL } from '@/lib/domain';
 import { useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
 import { BizIcon } from './biz/visual';
@@ -106,7 +105,7 @@ function OnboardingForm({ preset }: { preset: readonly PresetBusiness[] }) {
                   data-testid="onb-biz"
                 />
                 <span className="block px-1 text-[0.8125rem] text-ink-3">
-                  {p.kind === 'new_corp' ? `신설법인 · ${BUSINESS_STATUS_LABEL[p.status]} · 설립 4단계 함께 생성` : '기존 사업체'}
+                  {p.kind === 'new_corp' ? '신설법인 · 설립 4단계 함께 등록' : '기존 사업체'}
                 </span>
               </span>
             </li>

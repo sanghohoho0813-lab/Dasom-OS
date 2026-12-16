@@ -180,6 +180,31 @@ function setRows<T extends TableName>(table: T, fn: (rows: RowByTable[T][]) => R
   useData.setState((s) => ({ [table]: fn(s[table] as RowByTable[T][]) }) as Partial<DataState>);
 }
 
+/**
+ * 편집기 저장 중인 항목(table:id). 여기서 버전 충돌이 나면 일반 안내를 띄우지 않고 기록만 해 두고,
+ * 편집기가 최신 내용을 다시 읽은 뒤 '어느 칸이 먼저 바뀌었는지'를 직접 알린다(useEditBase).
+ * 서버(LIVE)는 다른 기기의 변경이 화면에 늦게 오므로, 이 경로가 없으면 안내가 두 번 나오고 저장을 세 번 눌러야 했다(5차).
+ */
+const editorSaves = new Map<string, number>();
+const editorConflicts = new Set<string>();
+const editKey = (table: TableName, id: Id) => `${table}:${id}`;
+
+export function beginEditorSave(table: TableName, id: Id): () => void {
+  const k = editKey(table, id);
+  editorSaves.set(k, (editorSaves.get(k) ?? 0) + 1);
+  editorConflicts.delete(k);
+  return () => {
+    const n = (editorSaves.get(k) ?? 1) - 1;
+    if (n <= 0) editorSaves.delete(k);
+    else editorSaves.set(k, n);
+  };
+}
+
+/** 편집기 저장 중에 충돌이 있었는지(읽으면 지운다) */
+export function takeEditorConflict(table: TableName, id: Id): boolean {
+  return editorConflicts.delete(editKey(table, id));
+}
+
 function failToast(e: unknown) {
   if (handleAuth(e)) return;
   if (e instanceof ConflictError) {
@@ -229,6 +254,9 @@ export async function patchRow<T extends TableName>(
   } catch (e) {
     if (!(e instanceof ConflictError)) {
       setRows(table, (rows) => rows.map((r) => (r.id === id ? ({ ...r, ...prevValues } as RowByTable[T]) : r)));
+    } else if (editorSaves.has(editKey(table, id))) {
+      editorConflicts.add(editKey(table, id)); // 편집기가 최신 내용을 읽고 직접 알린다
+      return false;
     }
     failToast(e);
     return false;

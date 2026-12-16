@@ -103,6 +103,8 @@
 - 주소 조건(`?biz=`·`?q=` 등)은 `useReplaceParams`(`components/OwnerFilter.tsx`)로 바꾼다. `router.replace`는 주소를 늦게 바꿔서
   `window.location`만 읽어 합치면 연달아 바꿀 때 앞의 변경이 사라진다(4차, D49).
 - 편집 시트는 `key`에 항목 id를 넣어, 열린 채로 다른 항목을 열어도 이전 입력이 남지 않게 한다(D50).
+- 편집 저장은 `useEditBase`의 저장 함수로만 한다. 서버 버전 충돌 때 최신 내용을 읽고 '같은 칸 알림 / 다른 칸 함께 저장'을 한 번에 처리한다(5차, D52).
+  LIVE 동작은 로컬 Supabase E2E(`tests/live`)로 확인한다. DEMO만 보고 LIVE도 같다고 판단하지 않는다(5차에 LIVE에서만 나는 문제를 이렇게 찾음).
 
 ## 5. 명령
 
@@ -114,6 +116,7 @@ npm run test:db      # DB/RLS 테스트 (로컬 PostgreSQL 16 필요)
 npm run build        # 운영 빌드
 npx next start -p 3100 &   # E2E용 서버 (playwright.config.ts의 기본 포트)
 npm run e2e          # Playwright E2E (모바일 360/390/430 + PC 1440)
+npm run e2e:live     # 서버(LIVE) E2E — 로컬 Supabase 전용, 준비는 docs/SETUP.md §7-2 (실제 운영 서버 금지)
 ```
 
 ## 6. 작업 완료 조건 (매 고도화 공통)

@@ -27,7 +27,7 @@ export const Button = forwardRef<
       type={type}
       className={cx(
         'press inline-flex items-center justify-center gap-1.5 rounded-2xl font-semibold disabled:cursor-not-allowed disabled:opacity-50',
-        size === 'md' ? 'min-h-12 px-5 text-[1rem]' : 'min-h-10 px-3.5 text-[0.9375rem]',
+        size === 'md' ? 'min-h-12 px-5 text-[1rem]' : 'min-h-11 px-3.5 text-[0.9375rem]',
         block && 'w-full',
         BTN[variant],
         className,
@@ -268,13 +268,13 @@ export function Badge({ tone = 'soft', children, className }: { tone?: 'soft' | 
   );
 }
 
-export function PageTitle({ title, sub, actions, back }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; back?: ReactNode }) {
+export function PageTitle({ title, sub, actions, back, subClassName }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; back?: ReactNode; subClassName?: string }) {
   return (
     <div className="mb-5 flex items-start gap-2 pt-1 lg:mb-7">
       {back}
       <div className="min-w-0 flex-1">
         <h1 className="text-[1.75rem] font-bold leading-tight tracking-[-0.02em] text-ink lg:text-[2rem]">{title}</h1>
-        {sub && <p className="mt-1 text-[0.9375rem] text-ink-3">{sub}</p>}
+        {sub && <p className={cx('mt-1 text-[0.9375rem] text-ink-3', subClassName)}>{sub}</p>}
       </div>
       {actions && <div className="-mr-2 flex shrink-0 items-center">{actions}</div>}
     </div>

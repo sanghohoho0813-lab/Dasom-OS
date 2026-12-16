@@ -7,8 +7,8 @@ AppShell 구성: 상단 시계, 사이드바 또는 하단 메뉴, 전체 메뉴
 | 경로 | 화면 | PC 진입 | 모바일 진입 | 주요 testid | 주소 조건 | E2E |
 |---|---|---|---|---|---|---|
 | `/login` | 로그인 (서버 연결 배포) / 서버 미설정 안내(DEMO가 꺼진 배포만) | 직접 접속, 미인증 시 이동. **서버 미연결 + DEMO 허용이면 홈으로 이동**(D36) | 같음 | `login-page`, `login-not-configured`, `demo-enter` | `?next=`(같은 사이트 경로만), `?error=forbidden\|allowlist\|expired` | shell(첫 방문은 바로 홈) |
-| `/` | 홈 | 사이드바 `홈`, 로고 | 하단 `홈`, 전체 메뉴, 로고 | `home`, `sample-banner`, `v1-notice`, `onboarding`(LIVE·사업체 0곳, 프리셋 받기 전 `onboarding-loading`), `home-summary`(`stat-today/-waiting/-week`), `overdue-section`, `priority-section`, `today-empty`, `quick-add`, `ai-briefing-open`, `ai-card`(결과 있을 때만), `priority-more`, `waiting-section`(있을 때만), `week-section`/`week-empty`, `biz-section`, `home-biz-row`, `home-biz-ax`, `corp-name-pending`, `quick-add-owner`(빠른 추가 구분 → `quick-owner-sheet`) | — | tasks, device-ai, settings, experience |
-| `/tasks` | 업무 | 사이드바 `업무` | 하단 `업무` | `tasks-page`, `task-search`, `status-chips`, `owner-filter`(`owner-filter-all`, `owner-filter-self`, `owner-filter-biz`(PC), `owner-filter-more` → `owner-sheet`·`owner-option`), `group-*`, `done-history`, `ai-priority-open` | `?status=`, `?filter=today\|overdue`, `?biz=<id>\|self\|personal\|common`, `?q=` | tasks, owner-filter |
+| `/` | 홈 | 사이드바 `홈`, 로고 | 하단 `홈`, 전체 메뉴, 로고 | `home`, `sample-banner`, `v1-notice`, `onboarding`(LIVE·사업체 0곳, 프리셋 받기 전 `onboarding-loading`), `home-summary`(`stat-today/-waiting/-week`, LIVE 첫 등록 전·기록 0이면 숨김), `overdue-section`, `priority-section`, `today-empty`, `quick-add`, `ai-briefing-open`, `ai-card`(결과 있을 때만), `priority-more`, `waiting-section`(있을 때만), `week-section`/`week-empty`, `biz-section`, `home-biz-row`, `home-biz-ax`, `corp-name-pending`, `quick-add-owner`(빠른 추가 구분 → `quick-owner-sheet`) | — | tasks, device-ai, settings, experience |
+| `/tasks` | 업무 | 사이드바 `업무` | 하단 `업무` | `tasks-page`, `task-search`, `status-chips`, `owner-filter`(`owner-filter-all`, `owner-filter-self`, `owner-filter-biz`(PC), `owner-filter-more` → `owner-sheet`·`owner-option`), `group-*`, `done-history`, `ai-priority-open`(열린 업무가 있을 때만) | `?status=`, `?filter=today\|overdue`, `?biz=<id>\|self\|personal\|common`, `?q=` | tasks, owner-filter |
 | `/calendar` | 일정 | 사이드바 `일정` | 하단 `일정` | `calendar-page`, `owner-filter`(업무와 같음), `month-grid`, `week-strip`, `day-*`, `day-panel`, `fab-event` | `?date=YYYY-MM-DD`, `?view=week`, `?biz=`(업무와 같음) | features, owner-filter |
 | `/businesses` | 사업체 목록 | 사이드바 `사업체` | 하단 `사업체` | `businesses-page`, `biz-filter`, `biz-reorder`, `biz-row`, `biz-ax`(AX 주소 있을 때), `biz-add`, `personal-row`, `corp-name-pending` | — | features, experience, owner-filter |
 | `/businesses/[id]` | 사업체 상세 | 사이드바 `사업체 바로가기`, 홈 사업체 현황 | 전체 메뉴 `사업체 바로가기`, 홈 | `business-detail`, `biz-title`, `corp-name-pending`, `biz-sample-note`(예시 데이터 체험), `biz-edit`, `ax-link`, `newcorp-summary`(`newcorp-progress`, `newcorp-current`, `startbiz-link`), `biz-next-add`, `biz-tab-*`, `milestones`, `links`, `contacts`, `basic-info` | `?tab=overview\|tasks\|events\|notes` | features, experience |
@@ -45,3 +45,10 @@ AppShell 구성: 상단 시계, 사이드바 또는 하단 메뉴, 전체 메뉴
 - `ALLOWED_EMAILS`가 비어 있으면 `/login?error=allowlist`로 보낸다(fail-closed).
 - 허용 목록에 없는 이메일은 로그아웃시킨 뒤 `/login?error=forbidden`으로 보낸다.
 - 정적 파일, 아이콘, 매니페스트, `sw.js`는 검사하지 않는다.
+
+## 5차 추가 (2026-12-16)
+
+- 새 화면·경로 없음.
+- 편집 시트(`task-editor`·`event-editor`·`note-editor`·`business-editor`): 모바일 키보드가 열려 시트를 올린 동안 `data-keyboard="open"`(D54).
+- 서버(LIVE) E2E: `tests/live/live.spec.ts` — `/login`(`login-*`), 홈 첫 등록(`onboarding`·`onb-biz`·`onb-register`), `/tasks`, `/calendar`, `/businesses`·상세, 두 기기 동기화·충돌, RLS(REST). 실행은 SETUP §7-2.
+- 첫날 흐름 E2E: `tests/e2e/first-day.spec.ts`.

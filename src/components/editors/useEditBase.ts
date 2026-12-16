@@ -8,7 +8,7 @@
  */
 import { useRef } from 'react';
 import { changedFields } from '@/lib/domain';
-import { useData } from '@/lib/store';
+import { beginEditorSave, refreshData, takeEditorConflict, useData } from '@/lib/store';
 import { toast } from '@/lib/toast';
 import type { RowByTable, TableName } from '@/lib/types';
 
@@ -45,7 +45,37 @@ const FIELD_LABEL: Record<string, string> = {
 
 export type EditGuardResult<R> = { kind: 'save'; patch: Partial<R> } | { kind: 'unchanged' } | { kind: 'blocked' };
 
+/**
+ * 수정 저장. 바꾼 칸만 보내고, 끝나면 true(편집기를 닫아도 됨).
+ * 서버에서 버전 충돌이 나면(다른 기기 변경이 아직 화면에 오기 전) 최신 내용을 읽고 같은 규칙으로 다시 판단한다:
+ * 같은 칸이면 그 칸 이름을 알리고 멈춤(다음 저장에 반영), 다른 칸이면 내 변경만 한 번 더 저장.
+ */
 export function useEditBase<T extends TableName>(table: T, row: RowByTable[T] | undefined) {
+  const guard = useEditGuard(table, row);
+  return async (payload: Partial<RowByTable[T]>, update: (patch: Partial<RowByTable[T]>) => Promise<boolean>): Promise<boolean> => {
+    const g = guard(payload);
+    if (g.kind === 'unchanged') return true;
+    if (g.kind === 'blocked') return false;
+    if (!row) return update(g.patch);
+    const done = beginEditorSave(table, row.id);
+    let ok = false;
+    let conflict = false;
+    try {
+      ok = await update(g.patch);
+      conflict = takeEditorConflict(table, row.id);
+    } finally {
+      done();
+    }
+    if (ok || !conflict) return ok;
+    await refreshData();
+    const again = guard(payload);
+    if (again.kind === 'unchanged') return true;
+    if (again.kind === 'blocked') return false;
+    return update(again.patch);
+  };
+}
+
+function useEditGuard<T extends TableName>(table: T, row: RowByTable[T] | undefined) {
   const base = useRef(row);
   return (payload: Partial<RowByTable[T]>): EditGuardResult<RowByTable[T]> => {
     const b = base.current;

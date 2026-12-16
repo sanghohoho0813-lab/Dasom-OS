@@ -29,7 +29,7 @@ export function DemoNotice() {
         <p className="min-w-0 flex-1 leading-snug">
           <span className="font-bold text-warning">예시 데이터</span>로 둘러보는 중이에요. 실제 진행 현황이 아니에요.
         </p>
-        <Link href="/settings#s-demo" className="press shrink-0 rounded-xl px-2 py-2 text-[0.875rem] font-semibold text-ink-2 underline-offset-2 hover:underline">
+        <Link href="/settings#s-demo" className="press inline-flex min-h-11 shrink-0 items-center rounded-xl px-2 text-[0.875rem] font-semibold text-ink-2 underline-offset-2 hover:underline">
           바꾸기
         </Link>
       </div>

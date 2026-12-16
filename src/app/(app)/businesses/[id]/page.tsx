@@ -75,7 +75,7 @@ function Milestones({ biz, items }: { biz: Business; items: Milestone[] }) {
       <SectionTitle
         action={
           !adding && (
-            <button type="button" onClick={() => setAdding(true)} className="press inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
+            <button type="button" onClick={() => setAdding(true)} className="press inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
               <Plus size={17} aria-hidden="true" />
               항목 추가
             </button>
@@ -100,7 +100,7 @@ function Milestones({ biz, items }: { biz: Business; items: Milestone[] }) {
                 type="button"
                 onClick={() => void updateMilestone(m.id, { status: NEXT_STATUS[m.status] })}
                 className={cx(
-                  'press inline-flex min-h-10 w-[4.75rem] shrink-0 items-center justify-center gap-1 rounded-full text-[0.8125rem] font-bold',
+                  'press inline-flex min-h-11 w-[4.75rem] shrink-0 items-center justify-center gap-1 rounded-full text-[0.8125rem] font-bold',
                   m.status === 'done' ? 'bg-success-soft text-success' : m.status === 'doing' ? 'bg-active text-soft-fg' : 'bg-surface-3 text-ink-2',
                 )}
                 aria-label={`${m.title}: ${MILESTONE_STATUS_LABEL[m.status]} (눌러서 다음 상태로)`}
@@ -163,7 +163,7 @@ function Links({ biz }: { biz: Business }) {
       <SectionTitle
         action={
           !open && (
-            <button type="button" onClick={() => setOpen(true)} className="press inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
+            <button type="button" onClick={() => setOpen(true)} className="press inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
               <Plus size={17} aria-hidden="true" />
               링크 추가
             </button>
@@ -238,7 +238,7 @@ function Contacts({ biz }: { biz: Business }) {
       <SectionTitle
         action={
           !edit && (
-            <button type="button" onClick={() => setEdit({})} className="press inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
+            <button type="button" onClick={() => setEdit({})} className="press inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
               <Plus size={17} aria-hidden="true" />
               연락처 추가
             </button>
@@ -335,7 +335,7 @@ function BasicInfo({ biz }: { biz: Business }) {
     <section aria-label="기본 정보" data-testid="basic-info">
       <SectionTitle
         action={
-          <button type="button" onClick={() => ui.editBusiness(biz.id)} className="press inline-flex min-h-10 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
+          <button type="button" onClick={() => ui.editBusiness(biz.id)} className="press inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
             <Pencil size={16} aria-hidden="true" />
             수정
           </button>
@@ -480,7 +480,7 @@ function DetailInner() {
 
   return (
     <div data-testid="business-detail">
-      <Link href="/businesses" className="press -ml-1 mb-2 inline-flex min-h-10 items-center gap-1 rounded-xl px-1 text-[0.9375rem] font-medium text-ink-2 lg:hidden">
+      <Link href="/businesses" className="press -ml-1 mb-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-1 text-[0.9375rem] font-medium text-ink-2 lg:hidden">
         <ArrowLeft size={18} aria-hidden="true" />
         사업체
       </Link>

@@ -71,7 +71,7 @@ function TaskForm({ task, preset, onDone }: { task?: Task; preset?: Partial<Task
   const [saving, setSaving] = useState(false);
   const today = useToday();
   const titleRef = useRef<HTMLInputElement>(null);
-  const guard = useEditBase('tasks', task);
+  const submitEdit = useEditBase('tasks', task);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }));
 
   const save = async () => {
@@ -86,13 +86,7 @@ function TaskForm({ task, preset, onDone }: { task?: Task; preset?: Partial<Task
     if (!payload.due_on) payload.due_time = null;
     if (payload.recurrence && !payload.due_on) payload.due_on = todayKst();
     if (editing) {
-      const g = guard(payload);
-      if (g.kind !== 'save') {
-        setSaving(false);
-        if (g.kind === 'unchanged') onDone();
-        return;
-      }
-      const ok = await updateTask(task!.id, g.patch);
+      const ok = await submitEdit(payload, (patch) => updateTask(task!.id, patch));
       setSaving(false);
       if (ok) onDone();
       return;

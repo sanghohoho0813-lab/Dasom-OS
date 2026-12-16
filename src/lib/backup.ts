@@ -66,6 +66,8 @@ export interface ParsedBackup {
   skipped: number;
   exportedAt: string | null;
   sourceMode: AppMode | null;
+  /** DEMO 백업이면 어느 체험에서 만든 파일인지(기본 체험/예시 데이터). 알 수 없으면 null */
+  sourceExperience: 'basic' | 'sample' | null;
 }
 
 export type ParseResult = { ok: true; backup: ParsedBackup } | { ok: false; error: string };
@@ -352,6 +354,7 @@ export function parseBackup(textIn: string, opts: { now?: Date } = {}): ParseRes
       skipped,
       exportedAt: tsOrNull(data.exported_at),
       sourceMode: data.mode === 'demo' || data.mode === 'live' ? data.mode : null,
+      sourceExperience: data.experience === 'basic' || data.experience === 'sample' ? data.experience : null,
     },
   };
 }

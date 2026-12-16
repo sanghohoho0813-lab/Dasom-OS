@@ -29,7 +29,7 @@ export function Sidebar() {
       className="fixed inset-y-0 left-0 z-30 hidden w-[264px] flex-col border-r border-shell-border bg-shell px-4 pb-5 pt-6 text-shell-fg lg:flex"
       data-testid="sidebar"
     >
-      <Link href="/" className="mb-7 flex items-center rounded-xl px-2" aria-label="DASOM OS 홈">
+      <Link href="/" className="mb-7 flex min-h-11 items-center rounded-xl px-2" aria-label="DASOM OS 홈">
         <Logo onShell />
       </Link>
       <div className="no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
@@ -147,7 +147,7 @@ export function MobileHeader() {
         >
           <Menu size={24} aria-hidden="true" />
         </button>
-        <Link href="/" className="flex min-w-0 flex-1 items-center rounded-xl px-1" aria-label="DASOM OS 홈">
+        <Link href="/" className="flex min-h-11 min-w-0 flex-1 items-center rounded-xl px-1" aria-label="DASOM OS 홈">
           <Logo />
         </Link>
         <button

@@ -161,6 +161,8 @@ export default function HomePage() {
             {greeting(hour)}
           </h1>
         </div>
+        {/* 첫 등록 전(서버, 사업체·기록 0)에는 0만 있는 요약 대신 등록 안내를 바로 보인다 */}
+        {!(showOnboarding && d.openCount === 0 && d.week.length === 0) && (
         <nav aria-label="오늘 요약" className="flex rounded-[22px] bg-surface p-1.5 lg:w-[460px] lg:shrink-0" data-testid="home-summary">
           <Metric
             href="/tasks?filter=today"
@@ -179,6 +181,7 @@ export default function HomePage() {
           />
           <Metric href="/calendar?view=week" label="이번 주 일정" value={d.week.length} testId="stat-week" />
         </nav>
+        )}
       </header>
 
       {showOnboarding && <Onboarding />}

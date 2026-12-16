@@ -62,6 +62,7 @@ function TasksInner() {
   }, [q]);
 
   // 휴지통으로 보낸 사업체라도 남아 있는 열린 업무가 있으면 필터로 찾을 수 있게 둔다
+  const hasOpen = useMemo(() => tasks.some((t) => !t.deleted_at && t.status !== 'done'), [tasks]);
   const bizList = useMemo(() => {
     const openBizIds = new Set(tasks.filter((t) => !t.deleted_at && t.status !== 'done' && t.business_id).map((t) => t.business_id));
     return sortBusinesses(
@@ -109,7 +110,7 @@ function TasksInner() {
         <EmptyState
           icon={ClipboardCheck}
           title={q ? `'${q}' 검색 결과가 없어요` : status === 'done' ? '완료한 업무가 아직 없어요' : status === 'waiting' ? '회신을 기다리는 업무가 없어요' : '할 업무가 없어요'}
-          description={q ? '다른 단어로 찾아보세요.' : status === 'done' ? undefined : '새 업무를 등록해 보세요. 제목만 입력해도 돼요.'}
+          description={q ? '다른 단어로 찾아보세요.' : status === 'done' ? undefined : '제목만 적어도 바로 저장돼요.'}
           action={
             !q && status !== 'done' ? (
               <Button variant="soft" onClick={() => ui.newTask(presetForNew)}>
@@ -197,11 +198,12 @@ function TasksInner() {
       <PageTitle
         title="업무"
         actions={
-          <>
+          // 열린 업무가 없으면 분석할 것이 없으므로 숨긴다(데이터 없는 AI 진입 줄이기)
+          hasOpen ? (
             <Button size="sm" variant="soft" icon={ListOrdered} onClick={() => ui.openAI('ai.priority')} data-testid="ai-priority-open">
               AI 우선순위
             </Button>
-          </>
+          ) : undefined
         }
       />
 
@@ -245,7 +247,7 @@ function TasksInner() {
           <button
             type="button"
             onClick={() => setParam({ filter: null })}
-            className="press inline-flex min-h-10 items-center gap-1.5 rounded-full bg-active px-3.5 text-[0.875rem] font-semibold text-soft-fg"
+            className="press inline-flex min-h-11 items-center gap-1.5 rounded-full bg-active px-3.5 text-[0.875rem] font-semibold text-soft-fg"
             data-testid="special-filter"
           >
             {specialLabel}

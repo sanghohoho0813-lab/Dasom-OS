@@ -1,0 +1,275 @@
+import { expect, test, type Browser, type Page } from '@playwright/test';
+import { LIVE } from './env';
+
+/**
+ * 실사용 첫날 흐름을 실제 서버(로컬 Supabase: GoTrue + PostgREST + RLS)로 확인한다.
+ * 순서대로 실행한다(앞 단계에서 만든 기록을 다음 단계가 쓴다). 시험 계정·이름만 쓴다.
+ */
+test.describe.configure({ mode: 'serial' });
+
+const toast = (p: Page) => p.getByTestId('toast').first();
+const kstToday = (p: Page) => p.evaluate(() => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date()));
+
+async function login(page: Page, email = LIVE.email) {
+  await page.goto('/login');
+  await page.getByTestId('login-email').fill(email);
+  await page.getByTestId('login-password').fill(LIVE.password);
+  await page.getByTestId('login-submit').click();
+}
+
+async function loginOwner(page: Page) {
+  await login(page);
+  await expect(page.locator('main#main')).toBeVisible();
+  await expect(page.locator('[data-testid=mode-badge]:visible').first()).toHaveAttribute('title', /서버에 저장/);
+}
+
+/** 다른 기기(PC 1440)에서 같은 계정으로 연다 */
+async function desktop(browser: Browser) {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, timezoneId: 'Asia/Seoul', locale: 'ko-KR' });
+  const page = await ctx.newPage();
+  await loginOwner(page);
+  return { ctx, page };
+}
+
+/** 화면으로 돌아온 것처럼 알려 다른 기기에서 바뀐 내용을 다시 읽게 한다(앱의 실제 동기화 경로) */
+const comeBack = (p: Page) => p.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+test('허용되지 않은 계정은 로그인해도 들어갈 수 없음', async ({ page }) => {
+  await login(page, LIVE.outsider);
+  await expect(page).toHaveURL(/\/login\?.*error=forbidden/);
+  await expect(page.getByTestId('login-error')).toContainText('사용 권한이 없어요');
+  await page.goto('/tasks');
+  await expect(page).toHaveURL(/\/login/);
+});
+
+test('처음 로그인: 예시 데이터 없이 사업체 5곳을 한 번에 등록, 신설법인은 법인명 미정, AX는 새 창', async ({ page }) => {
+  await loginOwner(page);
+  await expect(page.getByTestId('onboarding')).toBeVisible();
+  // 첫 화면은 0만 있는 요약 대신 등록 안내가 먼저
+  await expect(page.getByTestId('home-summary')).toHaveCount(0);
+  const names = page.getByTestId('onb-biz');
+  await expect(names).toHaveCount(5);
+  for (const [i, n] of LIVE.names.entries()) await expect(names.nth(i)).toHaveValue(n);
+  await page.getByTestId('onb-register').click();
+  await expect(page.getByTestId('onboarding')).toHaveCount(0);
+  await expect(page.getByTestId('home-biz-row')).toHaveCount(5);
+  for (const [i, n] of LIVE.names.entries()) await expect(page.getByTestId('home-biz-row').nth(i)).toContainText(n);
+  // 예시 업무·일정·메모를 넣지 않음
+  for (const id of ['stat-today-value', 'stat-waiting-value', 'stat-week-value']) await expect(page.getByTestId(id)).toContainText('0');
+  const ax = page.getByTestId('home-biz-ax');
+  await expect(ax).toHaveCount(1);
+  await expect(ax).toHaveAttribute('href', LIVE.ax);
+  await expect(ax).toHaveAttribute('target', '_blank');
+  await page.goto('/businesses');
+  await expect(page.getByTestId('corp-name-pending')).toHaveCount(2);
+  // 새로고침해도 다시 등록 화면이 나오거나 중복 생성되지 않음
+  await page.reload();
+  await expect(page.getByTestId('biz-row')).toHaveCount(5);
+  await page.goto('/notes');
+  await expect(page.getByTestId('note-row')).toHaveCount(0);
+  await page.goto('/calendar');
+  await expect(page.getByTestId('event-row')).toHaveCount(0);
+});
+
+test('업무: 개인 빠른 추가, 사업체 업무, 수정, 회신 대기, 완료·되돌리기 — 새로고침 후에도 서버에 남음', async ({ page }) => {
+  await loginOwner(page);
+  await page.getByTestId('quick-add-input').fill('개인 업무 첫 기록');
+  await page.getByTestId('quick-add-input').press('Enter');
+  await expect(toast(page)).toContainText('업무를 등록했어요');
+
+  await page.getByTestId('quick-add-owner').click();
+  await page.getByTestId('quick-owner-sheet').getByTestId('owner-option').filter({ hasText: LIVE.names[0] }).click();
+  await page.getByTestId('quick-add-input').fill('현장 사업체 견적 확인');
+  await page.getByTestId('quick-add-input').press('Enter');
+  await expect(toast(page)).toContainText(`업무를 등록했어요 · ${LIVE.names[0]}`);
+
+  await page.goto('/tasks');
+  const personal = page.getByTestId('task-row').filter({ hasText: '개인 업무 첫 기록' });
+  const biz = page.getByTestId('task-row').filter({ hasText: '현장 사업체 견적 확인' });
+  await expect(personal).toContainText('개인');
+  await expect(biz).toContainText(LIVE.names[0]);
+
+  // 수정
+  await personal.getByTestId('task-open').click();
+  await page.getByTestId('task-title').fill('개인 업무 첫 기록(수정)');
+  await page.getByTestId('task-save').click();
+  await expect(page.getByTestId('task-editor')).toBeHidden();
+
+  // 회신 대기
+  await biz.getByTestId('task-open').click();
+  await page.getByTestId('task-status').getByRole('button', { name: /회신 대기/ }).click();
+  await page.getByLabel('회신 대상').fill('거래처 담당자');
+  await page.getByTestId('next-check').fill(await kstToday(page));
+  await page.getByTestId('task-save').click();
+  await expect(page.getByTestId('task-editor')).toBeHidden();
+
+  // 완료 → 되돌리기 → 다시 완료
+  const done = page.getByTestId('task-row').filter({ hasText: '개인 업무 첫 기록(수정)' });
+  await done.getByTestId('task-check').click();
+  await expect(toast(page)).toContainText('완료했어요');
+  await page.getByTestId('toast-action').first().click();
+  await expect(done).toBeVisible();
+  await done.getByTestId('task-check').click();
+  await expect(toast(page)).toContainText('완료했어요');
+  await expect(done).toHaveCount(0);
+
+  // 서버에서 다시 읽어도 그대로
+  await page.reload();
+  await page.getByTestId('status-chip-waiting').click();
+  await expect(page.getByTestId('task-row').filter({ hasText: '현장 사업체 견적 확인' })).toContainText('거래처 담당자 회신 대기');
+  await page.getByTestId('status-chip-done').click();
+  await expect(page.getByTestId('done-history')).toContainText('개인 업무 첫 기록(수정)');
+  await page.goto('/');
+  await expect(page.getByTestId('waiting-section')).toContainText('현장 사업체 견적 확인');
+});
+
+test('일정 등록 → 새로고침 후에도 표시', async ({ page }) => {
+  await loginOwner(page);
+  await page.goto('/calendar');
+  await page.getByTestId(`day-${await kstToday(page)}`).click();
+  await page.getByTestId('day-add-event').click();
+  await page.getByTestId('event-title').fill('첫 일정 확인');
+  await page.getByTestId('event-save').click();
+  await expect(page.getByTestId('event-editor')).toBeHidden();
+  await page.reload();
+  await expect(page.getByTestId('day-panel').getByTestId('event-row').filter({ hasText: '첫 일정 확인' })).toBeVisible();
+});
+
+test('사업체 이름 변경·설립 단계 변경은 서버에 남고, 서버 프리셋이 이름을 되돌리지 않음', async ({ page }) => {
+  await loginOwner(page);
+  await page.goto('/businesses');
+  await page.getByTestId('biz-row').filter({ hasText: LIVE.names[1] }).locator('a').first().click();
+  await page.getByTestId('biz-edit').click();
+  await page.getByTestId('biz-name').fill('시험 공간 사업체(바꾼 이름)');
+  await page.getByTestId('biz-save').click();
+  // 시트가 닫히며 뒤로 가기(history.back)를 쓰므로 닫힌 뒤에 이동한다
+  await expect(page.getByTestId('business-editor')).toBeHidden();
+  await expect(page.getByTestId('biz-title')).toHaveText('시험 공간 사업체(바꾼 이름)');
+
+  await page.goto('/businesses');
+  await page.getByTestId('biz-row').filter({ hasText: LIVE.names[3] }).locator('a').first().click();
+  const ms = page.getByTestId('milestone');
+  await expect(ms).toHaveCount(4);
+  await ms.nth(0).getByTestId('milestone-status').click();
+  await expect(ms.nth(0).getByTestId('milestone-status')).toHaveText(/진행 중/);
+  await expect(page.getByTestId('newcorp-summary')).toContainText('실제 등기·사업자등록이 진행되지는 않아요');
+
+  await page.reload();
+  await expect(page.getByTestId('milestone').nth(0).getByTestId('milestone-status')).toHaveText(/진행 중/);
+  await page.goto('/businesses');
+  await expect(page.getByTestId('biz-row').filter({ hasText: '시험 공간 사업체(바꾼 이름)' })).toHaveCount(1);
+  await expect(page.getByTestId('biz-row')).toHaveCount(5);
+});
+
+test('PC와 모바일 동기화: 다른 기기에서 바꾼 내용이 화면으로 돌아오면 반영', async ({ page, browser }) => {
+  await loginOwner(page);
+  await page.goto('/tasks');
+  const pc = await desktop(browser);
+  try {
+    await pc.page.goto('/tasks');
+    await expect(pc.page.getByTestId('task-row').filter({ hasText: '현장 사업체 견적 확인' })).toBeVisible();
+    // PC에서 추가 → 모바일로 돌아오면 보임
+    await pc.page.goto('/');
+    await pc.page.getByTestId('quick-add-input').fill('PC에서 추가한 업무');
+    await pc.page.getByTestId('quick-add-input').press('Enter');
+    await expect(toast(pc.page)).toContainText('업무를 등록했어요');
+    await comeBack(page);
+    await expect(page.getByTestId('task-row').filter({ hasText: 'PC에서 추가한 업무' })).toBeVisible();
+    // 모바일에서 수정 → PC로 돌아오면 보임(새로고침 없이)
+    await pc.page.goto('/tasks');
+    await expect(pc.page.getByTestId('task-row').filter({ hasText: 'PC에서 추가한 업무' })).toBeVisible();
+    await page.getByTestId('task-row').filter({ hasText: 'PC에서 추가한 업무' }).getByTestId('task-open').click();
+    await page.getByTestId('task-title').fill('PC에서 추가한 업무(모바일 수정)');
+    await page.getByTestId('task-save').click();
+    await expect(page.getByTestId('task-editor')).toBeHidden();
+    await comeBack(pc.page);
+    await expect(pc.page.getByTestId('task-row').filter({ hasText: 'PC에서 추가한 업무(모바일 수정)' })).toBeVisible();
+  } finally {
+    await pc.ctx.close();
+  }
+});
+
+test('두 기기가 같은 업무의 같은 칸을 고치면 나중 저장은 알리고 멈춤(덮어쓰지 않음)', async ({ page, browser }) => {
+  await loginOwner(page);
+  await page.goto('/tasks');
+  const pc = await desktop(browser);
+  try {
+    await pc.page.goto('/tasks');
+    const title = 'PC에서 추가한 업무(모바일 수정)';
+    await page.getByTestId('task-row').filter({ hasText: title }).getByTestId('task-open').click();
+    await pc.page.getByTestId('task-row').filter({ hasText: title }).getByTestId('task-open').click();
+    await pc.page.getByTestId('task-title').fill('충돌 시험(PC 먼저)');
+    await pc.page.getByTestId('task-save').click();
+    await expect(pc.page.getByTestId('task-editor')).toBeHidden();
+    await page.getByTestId('task-title').fill('충돌 시험(모바일 나중)');
+    await page.getByTestId('task-save').click();
+    await expect(toast(page)).toContainText("'제목'이(가) 먼저 바뀌었어요");
+    await expect(page.getByTestId('task-editor')).toBeVisible();
+    // 확인 후 다시 저장하면 반영
+    await page.getByTestId('task-save').click();
+    await expect(page.getByTestId('task-editor')).toBeHidden();
+    await comeBack(pc.page);
+    await expect(pc.page.getByTestId('task-row').filter({ hasText: '충돌 시험(모바일 나중)' })).toBeVisible();
+  } finally {
+    await pc.ctx.close();
+  }
+});
+
+test('두 기기가 같은 업무의 다른 칸을 고치면 둘 다 남음(저장 한 번)', async ({ page, browser }) => {
+  await loginOwner(page);
+  await page.goto('/tasks');
+  const pc = await desktop(browser);
+  try {
+    await pc.page.goto('/tasks');
+    const title = '충돌 시험(모바일 나중)';
+    await page.getByTestId('task-row').filter({ hasText: title }).getByTestId('task-open').click();
+    await pc.page.getByTestId('task-row').filter({ hasText: title }).getByTestId('task-open').click();
+    const more = pc.page.getByTestId('task-more');
+    if (await more.isVisible()) await more.click();
+    await pc.page.locator('#task-memo').fill('PC에서 쓴 메모');
+    await pc.page.getByTestId('task-save').click();
+    await expect(pc.page.getByTestId('task-editor')).toBeHidden();
+    await page.getByTestId('task-title').fill('다른 칸 시험(모바일 제목)');
+    await page.getByTestId('task-save').click();
+    await expect(page.getByTestId('task-editor')).toBeHidden();
+    await page.reload();
+    await page.getByTestId('task-row').filter({ hasText: '다른 칸 시험(모바일 제목)' }).getByTestId('task-open').click();
+    const m = page.getByTestId('task-more');
+    if (await m.isVisible()) await m.click();
+    await expect(page.locator('#task-memo')).toHaveValue('PC에서 쓴 메모');
+  } finally {
+    await pc.ctx.close();
+  }
+});
+
+test('RLS: 허용되지 않은 계정은 서버 API로도 남의 기록을 읽지 못함', async ({ request }) => {
+  expect(LIVE.anonKey, 'LIVE_ANON_KEY가 필요합니다(supabase status 의 anon key)').not.toBe('');
+  const tokenFor = async (email: string) => {
+    const r = await request.post(`${LIVE.apiUrl}/auth/v1/token?grant_type=password`, {
+      headers: { apikey: LIVE.anonKey },
+      data: { email, password: LIVE.password },
+    });
+    expect(r.ok()).toBe(true);
+    return (await r.json()).access_token as string;
+  };
+  const count = async (token: string, table: string) => {
+    const r = await request.get(`${LIVE.apiUrl}/rest/v1/${table}?select=id`, { headers: { apikey: LIVE.anonKey, Authorization: `Bearer ${token}` } });
+    expect(r.ok()).toBe(true);
+    return ((await r.json()) as unknown[]).length;
+  };
+  const owner = await tokenFor(LIVE.email);
+  const outsider = await tokenFor(LIVE.outsider);
+  expect(await count(owner, 'businesses')).toBe(5);
+  expect(await count(owner, 'tasks')).toBeGreaterThan(0);
+  for (const t of ['businesses', 'tasks', 'events', 'notes', 'milestones']) expect(await count(outsider, t)).toBe(0);
+  // 로그인하지 않은 요청(anon)은 거부(권한 없음)되거나 0건
+  const anon = await request.get(`${LIVE.apiUrl}/rest/v1/tasks?select=id`, { headers: { apikey: LIVE.anonKey } });
+  if (anon.ok()) expect(((await anon.json()) as unknown[]).length).toBe(0);
+  else expect([401, 403]).toContain(anon.status());
+  // 허용되지 않은 계정은 쓰기도 거부
+  const w = await request.post(`${LIVE.apiUrl}/rest/v1/tasks`, {
+    headers: { apikey: LIVE.anonKey, Authorization: `Bearer ${outsider}`, 'Content-Type': 'application/json' },
+    data: { title: '침입 시도', scope: 'personal' },
+  });
+  expect(w.ok()).toBe(false);
+});

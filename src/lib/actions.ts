@@ -71,7 +71,7 @@ export async function addTask(input: TaskInput, opts: { silent?: boolean } = {})
   }
   const row = makeTask(clean);
   const saved = await createRow('tasks', row);
-  if (saved && !opts.silent) toast('업무를 등록했어요.');
+  if (saved && !opts.silent) toast('업무를 등록했어요');
   return saved;
 }
 
@@ -240,7 +240,7 @@ export async function addEvent(input: EventInput): Promise<CalEvent | null> {
     return null;
   }
   const saved = await createRow('events', makeEvent(clean));
-  if (saved) toast('일정을 등록했어요.');
+  if (saved) toast('일정을 등록했어요');
   return saved;
 }
 
@@ -262,7 +262,7 @@ export async function addNote(input: Partial<Note> & { body: string }): Promise<
     return null;
   }
   const saved = await createRow('notes', makeNote(dropUnknownBusiness({ ...input, body })));
-  if (saved) toast('메모를 저장했어요.');
+  if (saved) toast('메모를 저장했어요');
   return saved;
 }
 
@@ -295,7 +295,7 @@ export async function convertNoteToTask(noteId: Id): Promise<Task | null> {
   const saved = await createRow('tasks', task);
   if (!saved) return null;
   await patchRow('notes', noteId, { converted_task_id: saved.id });
-  toast('메모를 업무로 전환했어요.');
+  toast('메모를 업무로 전환했어요');
   return saved;
 }
 
@@ -333,7 +333,7 @@ export async function addBusiness(input: BusinessInput): Promise<Business | null
     }
     await createRow('links', makeLink({ business_id: saved.id, title: '온라인 법인설립시스템', url: STARTBIZ_URL, kind: 'official' }));
   }
-  toast('사업체를 등록했어요.');
+  toast('사업체를 등록했어요');
   return saved;
 }
 
@@ -382,8 +382,8 @@ export async function registerPresetBusinesses(
         duration: 12000,
         action: { label: '다시 시도', onClick: () => void registerPresetBusinesses(preset, choices, failedRows) },
       });
-    } else if (created) toast(`사업체 ${created}곳을 등록했어요.`);
-    else if (retryRows.length) toast('빠졌던 항목을 저장했어요.');
+    } else if (created) toast(`사업체 ${created}곳을 등록했어요`);
+    else if (retryRows.length) toast('빠졌던 항목을 저장했어요');
     else if (plan.skipped.length) toast('이미 등록된 사업체예요.');
     return { created, skipped: plan.skipped, failed };
   } finally {
@@ -483,5 +483,5 @@ export async function saveLink(business_id: Id, input: { title: string; url: str
 
 export async function setDisplayName(name: string) {
   await saveProfile({ display_name: cleanText(name, 30) });
-  toast('이름을 저장했어요.');
+  toast('이름을 저장했어요');
 }

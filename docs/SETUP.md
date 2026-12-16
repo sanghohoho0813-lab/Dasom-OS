@@ -1,7 +1,15 @@
 # SETUP & GO-LIVE — DASOM OS
 
 > 실제 운영 배포와 외부 서비스 생성은 **대표님 승인 후** 진행한다.
-> 아래 단계는 모두 사람이 직접 진행해야 한다(현재 미실행).
+> 아래 2–5번은 사람이 직접 진행한다(실제 Supabase·Vercel 설정은 아직 미실행).
+> 같은 절차를 이 저장소의 마이그레이션 그대로 **로컬 Supabase(실제 GoTrue·PostgREST·RLS)** 에서 끝까지 확인했다(5차, §7-2).
+
+**한눈에 보는 순서 (약 20분)**
+
+1. Supabase 프로젝트 만들기 → 회원가입 끄기 → 실장님 계정 만들기(§2-1~3)
+2. SQL 4개 실행 → 허용 계정 1줄 → 확인 SQL 실행(§2-4~6)
+3. Vercel 환경변수 6개 입력 → Redeploy(§3, §4)
+4. 휴대폰으로 로그인 → 첫 화면에서 사업체 이름 확인 후 `5곳 등록`(§5)
 
 ## 1. 로컬 실행 (DEMO)
 
@@ -24,30 +32,39 @@ npm run dev
 3. 사용자를 만든다: Authentication > Users > `Add user`.
    - 실장님 이메일과 비밀번호를 입력하고 `Auto Confirm`을 켠다.
    - DB는 **이메일 인증이 끝난 계정만** 허용한다(`is_allowed`). 인증 전 계정은 로그인해도 데이터에 접근할 수 없다.
-4. SQL Editor에서 마이그레이션을 **순서대로** 실행한다.
+4. SQL Editor에서 마이그레이션을 **순서대로** 실행한다(각 파일 전체를 붙여 넣고 Run).
    1. `supabase/migrations/20261210000001_base_schema.sql`
    2. `supabase/migrations/20261210000002_indexes.sql`
    3. `supabase/migrations/20261210000003_rls.sql`
    4. `supabase/migrations/20261210000004_hardening.sql`
+   - Supabase CLI를 쓰면 `supabase link` 후 `supabase db push`로 같은 4개가 적용된다.
 5. 허용 계정을 등록한다.
-   - `supabase/allowlist.example.sql`을 참고해 이메일을 소문자로 넣는다.
+   - `supabase/allowlist.example.sql`을 참고해 이메일을 소문자로 넣는다(SQL Editor에서 이메일만 바꿔 실행).
    - 이메일이 들어간 SQL 파일은 저장소에 커밋하지 않는다.
-6. Project Settings > API에서 `Project URL`과 `anon public` 키를 확인한다.
+6. **확인 SQL**: `supabase/verify_golive.sql`을 SQL Editor에서 실행한다(읽기 전용).
+   - 1–7번 줄이 모두 `true`면 된다. 테이블·RLS·정책 31개·익명 차단·허용 계정·이메일 인증·예시 데이터 0건을 본다.
+   - `6`이 false면 3번에서 `Auto Confirm`을 켜지 않았거나 허용 계정 이메일과 철자가 다르다.
+7. Project Settings > API에서 `Project URL`과 `anon public` 키를 확인한다.
    - `service_role` 키는 앱에 넣지 않는다.
+8. (권장) Authentication > URL Configuration의 `Site URL`을 배포 주소로 바꾼다. 비밀번호 로그인만 쓰므로 필수는 아니다.
 
 ## 3. 환경변수
 
-`.env.local` 파일(커밋 금지) 또는 배포 환경변수에 아래 값을 넣는다.
+배포 환경변수(Vercel > Project > Settings > Environment Variables, Production)에 넣는다.
+`.env.local` 파일은 만들지 않는다(로컬 E2E 서버가 읽어 버려 시험 결과가 달라짐, CLAUDE.md §2-3).
 
-```
-NEXT_PUBLIC_SUPABASE_URL=https://xxxx.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=...
-ALLOWED_EMAILS=실장님이메일@example.com
-NEXT_PUBLIC_ENABLE_DEMO=false   # 운영에서 DEMO 버튼을 숨기려면 false
-```
+| 이름 | 값 | 비고 |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | `https://xxxx.supabase.co` | §2-7 |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `anon public` 키 | `service_role` 금지 |
+| `ALLOWED_EMAILS` | 실장님 이메일(쉼표로 여러 개) | 비어 있으면 모두 차단 |
+| `NEXT_PUBLIC_ENABLE_DEMO` | `false` | 운영 주소에서 DEMO 버튼 숨김 |
+| `DASOM_PRESET_BUSINESSES` | §3-1 | 실제 이름·AX 주소(비공개) |
+| `DASOM_PRESET_DEMO` | 비움 | DEMO에 실제 이름을 숨김(기본) |
 
 - `ALLOWED_EMAILS`가 비어 있으면 모든 로그인을 차단한다.
-- DB의 `allowed_users`와 함께 이중으로 막는 구조다.
+- DB의 `allowed_users`와 함께 이중으로 막는 구조다. 두 곳의 이메일이 같아야 한다.
+- `NEXT_PUBLIC_*` 값은 빌드할 때 들어가므로 바꾼 뒤 반드시 Redeploy한다.
 
 ### 3-1. 초기 사업체 5곳 (비공개 설정, D25)
 
@@ -68,6 +85,9 @@ DASOM_PRESET_DEMO=        # 비워 두면 DEMO 화면에는 실제 이름을 숨
 - `.env.local`에 넣으면 로컬 E2E 서버도 이 값을 읽는다. 로컬 확인은 명령 앞에 한 번만 붙여 실행한다:
   `DASOM_PRESET_DEMO=true DASOM_PRESET_BUSINESSES='[...]' npx next start -p 3200`
 - LIVE 첫 로그인 화면에서 이 5곳을 한 번에 등록한다(이름 수정·선택 해제 가능, 같은 이름은 건너뜀). 예시 업무는 LIVE에 들어가지 않는다.
+  - **LIVE에서 프리셋이 쓰이는 때는 이 첫 등록 한 번뿐이다.** 등록한 뒤에는 서버 값을 바꿔도 저장된 이름·AX 주소를 바꾸지 않는다(이름 확정 유지).
+  - 그래서 이 값은 **첫 로그인 전에** 넣고 Redeploy한다. 첫 화면 입력칸에 `운영 사업체 A`가 보이면 값이 빠진 것이다 — 그 자리에서 이름을 직접 고쳐 등록하거나, 등록하지 말고 값을 넣어 다시 배포한다.
+  - 신설법인 2곳은 `AX 신설법인`·`화장품 신설법인` 그대로 등록하면 이름 아래 `법인명 미정`이 보인다. 법인명이 정해지면 사업체 수정에서 바꾼다.
 - 자리를 비워 두려면 그 칸에 `null`을 넣는다(기본 표시명·약칭 그대로). 예: `[{"name":"첫째 이름","ax_url":"https://..."},{"name":"둘째 이름"},{"name":"셋째 이름"},null,null]`
 - 이름이 바뀌지 않는 경우(4차, D41)
   - 사용자가 앱에서 이미 바꾼 이름은 서버 값으로 덮지 않는다. 화면에 원하는 이름이 안 보이면 그 브라우저에서 이름을 직접 바꾸거나, 체험 초기화 후 다시 연다(초기화는 되돌리기 가능).
@@ -90,8 +110,8 @@ DASOM_PRESET_DEMO=        # 비워 두면 DEMO 화면에는 실제 이름을 숨
 - [ ] 실장님 계정 로그인 → 첫 화면에서 사업체 5곳 등록(환경변수 3-1의 이름) → 다시 눌러도 중복 생성되지 않음.
   - 대표자·등록번호 등은 서류로 확인한 정보만 나중에 직접 입력한다.
 - [ ] 기존 사업체의 `AX ↗` 버튼이 AX 시스템을 새 창으로 연다(AX 앱의 운영 배포 주소, 초기 설정 전 상태일 수 있음).
-- [ ] 휴대폰에서 업무를 추가하면 PC에서도 보인다(새로고침 또는 화면 복귀 시).
-- [ ] 두 기기에서 같은 업무를 동시에 수정하면 충돌 안내가 나오고 최신 내용이 다시 불러와진다.
+- [ ] 휴대폰에서 업무를 추가하면 PC에서도 보인다(새로고침, 화면 복귀, 또는 1분 안에).
+- [ ] 두 기기에서 같은 업무의 **같은 칸**을 고치면 나중에 저장한 쪽에 `'제목'이(가) 먼저 바뀌었어요` 안내가 나오고 입력은 남는다. 저장을 한 번 더 누르면 반영된다. **다른 칸**이면 둘 다 남는다(5차 D52).
 - [ ] 홈 화면 추가(PWA): iPhone은 Safari 공유 > 홈 화면에 추가, Android는 Chrome 메뉴 > 앱 설치.
 - [ ] 상단 시계, 왼쪽 메뉴, 설정, 기기 보기 전환과 복귀가 배포 URL에서 동작한다.
 - [ ] 설정 > 데이터 내보내기(JSON)로 첫 백업 파일을 저장한다.
@@ -110,4 +130,27 @@ DASOM_PRESET_DEMO=        # 비워 두면 DEMO 화면에는 실제 이름을 숨
 
 - `npm run test:db`
   - 로컬 PostgreSQL 16에 임시 DB를 만들고 마이그레이션을 두 번 적용한 뒤 RLS 테스트를 실행한다.
-  - Supabase auth는 최소 스텁으로 흉내 낸다. 실제 Supabase 동작 검증은 아니다.
+  - Supabase auth는 최소 스텁으로 흉내 낸다. 실제 Supabase 동작 검증은 아니다(그건 §7-2).
+
+### 7-2. LIVE E2E (로컬 Supabase, 5차)
+
+실제 Supabase와 같은 서버 구성(Postgres·GoTrue 로그인·PostgREST·RLS)을 도커로 띄워, 운영 빌드로 로그인부터 동기화까지 확인한다.
+**실제 운영 Supabase에는 돌리지 않는다**(시작할 때 시험 계정 기록을 지우므로, DB 주소가 localhost이고 계정이 `.test`일 때만 실행됨).
+
+1. 도커와 Supabase CLI를 준비하고, 빈 폴더에서 `supabase init` 후 이 저장소의 `supabase/migrations/*.sql`을 그 폴더의 `supabase/migrations/`에 복사한다.
+2. `supabase start -x realtime,storage-api,imgproxy,studio,edge-runtime,logflare,vector,supavisor,postgres-meta,mailpit`
+   - 마이그레이션 4개가 실제 Supabase 이미지에 적용된다. `supabase status`에 API 주소와 anon 키가 나온다(로컬 전용 공개 값).
+3. 시험 계정 2개를 만든다(관리 API, `email_confirm: true`): `owner@example.test`(허용), `outsider@example.test`(허용 안 함). 비밀번호는 `test-pass-1234`.
+   그리고 `insert into public.allowed_users (email) values ('owner@example.test');`
+4. 저장소 복사본에서 아래 값으로 `npm run build` 후 `npx next start -p 3300` (값은 명령 앞에 붙이거나 셸에서 export, `.env.local` 금지):
+   ```
+   NEXT_PUBLIC_SUPABASE_URL=http://127.0.0.1:54321
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=<supabase status의 anon key>
+   ALLOWED_EMAILS=owner@example.test
+   NEXT_PUBLIC_ENABLE_DEMO=false
+   DASOM_PRESET_BUSINESSES='[{"name":"시험 현장 사업체","ax_url":"https://ax.example.com"},{"name":"시험 공간 사업체"},{"name":"시험 회사 사업체"},null,null]'
+   ```
+5. `LIVE_ANON_KEY=<anon key> npm run e2e:live`
+   - 허용 안 된 계정 차단 → 첫 등록(5곳·법인명 미정·AX 새 창·예시 0건) → 업무(개인·사업체·수정·회신 대기·완료/되돌리기) → 일정 → 이름·설립 단계 변경 유지 → PC↔모바일 동기화 → 같은 칸/다른 칸 동시 수정 → RLS(남의 기록 읽기·쓰기 거부).
+   - 기본값: `LIVE_URL=http://localhost:3300`, `LIVE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres` (`tests/live/env.ts`).
+6. `supabase/verify_golive.sql`도 이 DB에서 실행해 볼 수 있다.

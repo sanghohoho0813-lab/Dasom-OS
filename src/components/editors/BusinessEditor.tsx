@@ -52,7 +52,7 @@ function BusinessForm({ biz, kindPreset, onDone, onDeleted }: { biz?: Business; 
   const [showInfo, setShowInfo] = useState(() => !!biz && Object.values(biz.info ?? {}).some(Boolean));
   const [saving, setSaving] = useState(false);
   const statusTouched = useRef(editing);
-  const guard = useEditBase('businesses', biz);
+  const submitEdit = useEditBase('businesses', biz);
 
   const save = async () => {
     if (saving || !name.trim()) return;
@@ -64,13 +64,7 @@ function BusinessForm({ biz, kindPreset, onDone, onDeleted }: { biz?: Business; 
     }
     const payload = { name, short_name: shortName.trim() || null, kind, status, icon, color, external_ax_url: axUrl.trim() || null, info: cleanInfo };
     if (editing) {
-      const g = guard(payload);
-      if (g.kind !== 'save') {
-        setSaving(false);
-        if (g.kind === 'unchanged') onDone();
-        return;
-      }
-      const ok = await updateBusiness(biz!.id, g.patch);
+      const ok = await submitEdit(payload, (patch) => updateBusiness(biz!.id, patch));
       setSaving(false);
       if (ok) onDone();
     } else {

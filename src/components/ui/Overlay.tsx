@@ -20,6 +20,44 @@ function unlockScroll() {
   if (lockCount === 0) document.body.classList.remove('scroll-locked');
 }
 
+/**
+ * 모바일 키보드가 가리는 높이(px). 화면 아래에 붙은 시트를 키보드 위로 올릴 때 쓴다.
+ * iOS·Android(Chrome 108+)는 키보드가 열려도 레이아웃 크기는 그대로이고 보이는 영역(visualViewport)만 줄어든다.
+ * 주소창이 접히는 정도의 작은 변화는 무시한다(80px 미만).
+ */
+export function keyboardInset(innerHeight: number, vv: { height: number; offsetTop: number } | null | undefined): number {
+  if (!vv) return 0;
+  const inset = Math.round(innerHeight - vv.height - vv.offsetTop);
+  return inset >= 80 ? inset : 0;
+}
+
+function useKeyboardInset(active: boolean) {
+  const [state, setState] = useState<{ inset: number; height: number } | null>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!active || !vv) return;
+    const wide = window.matchMedia('(min-width: 1024px)'); // PC 대화상자는 가운데라 올리지 않는다
+    let raf = 0;
+    const update = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const inset = wide.matches ? 0 : keyboardInset(window.innerHeight, vv);
+        setState(inset ? { inset, height: Math.round(vv.height) } : null);
+      });
+    };
+    update();
+    vv.addEventListener('resize', update);
+    vv.addEventListener('scroll', update);
+    return () => {
+      cancelAnimationFrame(raf);
+      vv.removeEventListener('resize', update);
+      vv.removeEventListener('scroll', update);
+      setState(null);
+    };
+  }, [active]);
+  return state;
+}
+
 const FOCUSABLE =
   'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
@@ -111,6 +149,7 @@ export function Overlay({
   useEffect(() => setMounted(true), []);
 
   useHistoryClose(open, onClose, id, after);
+  const keyboard = useKeyboardInset(open && variant === 'sheet');
 
   useEffect(() => {
     if (!open) return;
@@ -186,8 +225,10 @@ export function Overlay({
         aria-label={title ? undefined : ariaLabel}
         tabIndex={-1}
         className={`${panelClass} outline-none`}
+        style={keyboard ? { bottom: keyboard.inset, maxHeight: keyboard.height - 12, paddingBottom: 0 } : undefined}
         data-testid={testId}
         data-variant={variant}
+        data-keyboard={keyboard ? 'open' : undefined}
       >
         {!isDrawer && (
           <div className="flex justify-center pt-2.5 lg:hidden" aria-hidden="true">

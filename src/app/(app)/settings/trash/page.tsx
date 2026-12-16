@@ -44,7 +44,7 @@ export default function TrashPage() {
 
   return (
     <div data-testid="trash-page">
-      <Link href="/settings" className="press -ml-1 mb-2 inline-flex min-h-10 items-center gap-1 rounded-xl px-1 text-[0.9375rem] font-medium text-ink-2">
+      <Link href="/settings" className="press -ml-1 mb-2 inline-flex min-h-11 items-center gap-1 rounded-xl px-1 text-[0.9375rem] font-medium text-ink-2">
         <ArrowLeft size={18} aria-hidden="true" />
         설정
       </Link>
