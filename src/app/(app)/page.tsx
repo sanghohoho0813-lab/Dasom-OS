@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { useMemo } from 'react';
 import { AlertCircle, ChevronRight, Sparkles } from 'lucide-react';
 import { AI_MODE_LABEL, runTodayBriefing } from '@/lib/ai';
-import { formatKDate, kstParts } from '@/lib/dates';
+import { formatKDate } from '@/lib/dates';
 import {
   alive,
   businessProgress,
@@ -23,7 +23,8 @@ import {
   waitingTasks,
   isCorpNamePending,
 } from '@/lib/domain';
-import { useNow, useToday } from '@/lib/hooks';
+import { GREETINGS, useGreeting } from '@/lib/greeting';
+import { useToday } from '@/lib/hooks';
 import { usePrefs } from '@/lib/prefs';
 import { useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
@@ -36,13 +37,6 @@ import { Onboarding } from '@/components/Onboarding';
 import { DemoNotice } from '@/components/DemoNotice';
 import { Fab } from '@/components/ui/Fab';
 import { Card, cx, SectionHeader } from '@/components/ui/primitives';
-
-function greeting(hour: number) {
-  if (hour >= 5 && hour < 11) return '좋은 아침이에요';
-  if (hour >= 11 && hour < 17) return '오늘도 차근차근 해봐요';
-  if (hour >= 17 && hour < 22) return '오늘 하루 수고 많으셨어요';
-  return '늦은 시간까지 수고 많으세요';
-}
 
 function Metric({
   href,
@@ -108,7 +102,7 @@ function BizLine({ b, milestones, tasks, today, simple }: { b: Business; milesto
 
 export default function HomePage() {
   const today = useToday();
-  const now = useNow();
+  const greeting = useGreeting();
   const density = usePrefs((s) => s.density);
   const simple = density === 'simple';
   const tasks = useData((s) => s.tasks);
@@ -139,7 +133,6 @@ export default function HomePage() {
     return { overdue, todays, waiting, checks, waitingShown, week, ranked, bizList, briefing, openCount };
   }, [tasks, events, businesses, milestones, today]);
 
-  const hour = now ? kstParts(new Date(now)).hh : 9;
   const displayName = name?.trim();
   const showOnboarding = mode === 'live' && alive(businesses).length === 0;
   const top = d.ranked.slice(0, 3);
@@ -158,7 +151,8 @@ export default function HomePage() {
           </p>
           <h1 className="mt-1 text-[1.625rem] font-bold leading-tight tracking-[-0.02em] text-ink lg:text-[2rem]" data-testid="home-greeting">
             {displayName ? `${displayName}님, ` : ''}
-            {greeting(hour)}
+            {/* 서버에서 그린 첫 화면에서는 보이지 않는 문장으로 자리만 잡고(줄이 밀리지 않게), 브라우저에서 고른 문장을 보인다 */}
+            {greeting ?? <span className="invisible">{GREETINGS[0]}</span>}
           </h1>
         </div>
         {/* 첫 등록 전(서버, 사업체·기록 0)에는 0만 있는 요약 대신 등록 안내를 바로 보인다 */}
