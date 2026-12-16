@@ -24,7 +24,7 @@ function NoteForm({ note, preset, onDone, onConverted }: { note?: Note; preset?:
     if (saving || !body.trim()) return;
     setSaving(true);
     if (note) {
-      const ok = await submitEdit({ body, pinned, ...owner }, (patch) => updateNote(note.id, patch));
+      const ok = await submitEdit({ body, pinned, ...owner }, (patch, editor) => updateNote(note.id, patch, editor));
       setSaving(false);
       if (ok) onDone();
       return;

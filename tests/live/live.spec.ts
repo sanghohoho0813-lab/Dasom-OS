@@ -123,6 +123,27 @@ test('업무: 개인 빠른 추가, 사업체 업무, 수정, 회신 대기, 완
   await expect(page.getByTestId('waiting-section')).toContainText('현장 사업체 견적 확인');
 });
 
+test('반복 업무 완료 → 다음 회차가 서버에 등록되고 완료도 남음(본인 업무끼리 연결)', async ({ page }) => {
+  // 5차에서 찾은 서버 정책 오류(D57)의 회귀 검사: 완료한 업무가 다음 회차를 가리키는 연결이 거절되면 안 됨
+  await loginOwner(page);
+  await page.goto('/tasks');
+  await page.getByTestId('fab').click();
+  await page.getByTestId('task-title').fill('매주 반복 점검');
+  await page.getByTestId('task-more').click();
+  await page.getByTestId('task-recurrence').getByRole('radio', { name: '매주' }).click();
+  await page.getByTestId('task-save').click();
+  await expect(page.getByTestId('task-editor')).toBeHidden();
+  const row = page.getByTestId('task-row').filter({ hasText: '매주 반복 점검' });
+  await expect(row).toHaveCount(1);
+  await row.getByTestId('task-check').click();
+  await expect(page.getByTestId('toast').filter({ hasText: '다음 반복' })).toBeVisible();
+  await expect(page.getByTestId('toast').filter({ hasText: /저장하지 못했|권한|row-level|policy/ })).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId('task-row').filter({ hasText: '매주 반복 점검' })).toHaveCount(1); // 다음 회차(열림)
+  await page.getByTestId('status-chip-done').click();
+  await expect(page.getByTestId('done-history')).toContainText('매주 반복 점검');
+});
+
 test('일정 등록 → 새로고침 후에도 표시', async ({ page }) => {
   await loginOwner(page);
   await page.goto('/calendar');

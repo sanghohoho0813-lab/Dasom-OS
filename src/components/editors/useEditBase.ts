@@ -6,9 +6,9 @@
  * - 같은 칸을 다른 곳에서 먼저 바꿨다면 저장을 멈추고 알린다.
  *   한 번 더 저장하면 지금 입력한 값으로 저장한다(사용자가 확인한 뒤의 선택).
  */
-import { useRef } from 'react';
+import { useEffect, useRef } from 'react';
 import { changedFields } from '@/lib/domain';
-import { beginEditorSave, refreshData, takeEditorConflict, useData } from '@/lib/store';
+import { refreshData, useData, type EditorSave } from '@/lib/store';
 import { toast } from '@/lib/toast';
 import type { RowByTable, TableName } from '@/lib/types';
 
@@ -45,40 +45,23 @@ const FIELD_LABEL: Record<string, string> = {
 
 export type EditGuardResult<R> = { kind: 'save'; patch: Partial<R> } | { kind: 'unchanged' } | { kind: 'blocked' };
 
-/**
- * 수정 저장. 바꾼 칸만 보내고, 끝나면 true(편집기를 닫아도 됨).
- * 서버에서 버전 충돌이 나면(다른 기기 변경이 아직 화면에 오기 전) 최신 내용을 읽고 같은 규칙으로 다시 판단한다:
- * 같은 칸이면 그 칸 이름을 알리고 멈춤(다음 저장에 반영), 다른 칸이면 내 변경만 한 번 더 저장.
- */
-export function useEditBase<T extends TableName>(table: T, row: RowByTable[T] | undefined) {
-  const guard = useEditGuard(table, row);
-  return async (payload: Partial<RowByTable[T]>, update: (patch: Partial<RowByTable[T]>) => Promise<boolean>): Promise<boolean> => {
-    const g = guard(payload);
-    if (g.kind === 'unchanged') return true;
-    if (g.kind === 'blocked') return false;
-    if (!row) return update(g.patch);
-    const done = beginEditorSave(table, row.id);
-    let ok = false;
-    let conflict = false;
-    try {
-      ok = await update(g.patch);
-      conflict = takeEditorConflict(table, row.id);
-    } finally {
-      done();
-    }
-    if (ok || !conflict) return ok;
-    await refreshData();
-    const again = guard(payload);
-    if (again.kind === 'unchanged') return true;
-    if (again.kind === 'blocked') return false;
-    return update(again.patch);
-  };
-}
+export type EditUpdate<R> = (patch: Partial<R>, editor: EditorSave) => Promise<boolean>;
 
-function useEditGuard<T extends TableName>(table: T, row: RowByTable[T] | undefined) {
-  const base = useRef(row);
-  return (payload: Partial<RowByTable[T]>): EditGuardResult<RowByTable[T]> => {
-    const b = base.current;
+/**
+ * 편집기 하나(항목 하나)에 대한 저장 판단. 화면과 떨어뜨려 단위 테스트로 검사한다(tests/unit/edit-session.test.ts).
+ * - base: 편집기를 연 시점의 원본. 같은 칸 충돌을 알린 뒤에는 그 칸만 최신 값으로 올린다(다음 저장은 내 값으로).
+ * - submit: 바꾼 칸만 보내고, 끝나면 true(편집기를 닫아도 됨).
+ *   서버에서 버전 충돌이 나면(다른 기기 변경이 아직 화면에 오기 전) 최신 내용을 읽고 같은 규칙으로 다시 판단한다:
+ *   같은 칸이면 그 칸 이름을 알리고 멈춤, 다른 칸이면 내 변경만 한 번 더 저장.
+ * - 충돌 표시는 이 저장 호출에만 붙는다(EditorSave). 같은 항목의 완료 체크·되돌리기는 기존 안내를 그대로 받는다.
+ * - 저장 도중 편집기가 닫히면(dispose) 다시 저장하지 않고 false를 돌려준다.
+ */
+export function createEditSession<T extends TableName>(table: T, row: RowByTable[T] | undefined) {
+  let base = row;
+  let alive = true;
+
+  function guard(payload: Partial<RowByTable[T]>): EditGuardResult<RowByTable[T]> {
+    const b = base;
     if (!b) return { kind: 'save', patch: payload };
     const mine = changedFields(b, payload);
     if (Object.keys(mine).length === 0) return { kind: 'unchanged' };
@@ -93,7 +76,7 @@ function useEditGuard<T extends TableName>(table: T, row: RowByTable[T] | undefi
       if (overlap.length) {
         const pick: Record<string, unknown> = {};
         for (const k of overlap) pick[k] = (latest as unknown as Record<string, unknown>)[k];
-        base.current = { ...b, ...pick, version: latest.version } as RowByTable[T];
+        base = { ...b, ...pick, version: latest.version } as RowByTable[T];
         const labels = Array.from(new Set(overlap.map((k) => FIELD_LABEL[k] ?? k))).join(', ');
         toast(`다른 기기나 창에서 '${labels}'이(가) 먼저 바뀌었어요. 저장을 한 번 더 누르면 지금 입력한 내용으로 바꿔요.`, {
           tone: 'error',
@@ -102,5 +85,43 @@ function useEditGuard<T extends TableName>(table: T, row: RowByTable[T] | undefi
       }
     }
     return { kind: 'save', patch: mine };
+  }
+
+  async function submit(payload: Partial<RowByTable[T]>, update: EditUpdate<RowByTable[T]>): Promise<boolean> {
+    const g = guard(payload);
+    if (g.kind === 'unchanged') return true;
+    if (g.kind === 'blocked') return false;
+    const editor: EditorSave = { conflict: false };
+    const ok = await update(g.patch, editor);
+    if (ok || !editor.conflict) return ok;
+    await refreshData({ fresh: true });
+    if (!alive) return false;
+    const again = guard(payload);
+    if (again.kind === 'unchanged') return true;
+    if (again.kind === 'blocked') return false;
+    // 두 번째도 충돌하면(그 사이 또 바뀜) 일반 안내와 새로 읽기로 넘긴다
+    return update(again.patch, { conflict: false });
+  }
+
+  return {
+    submit,
+    dispose: () => {
+      alive = false;
+    },
+    revive: () => {
+      alive = true;
+    },
   };
+}
+
+/** 편집기용. 항목 id가 key로 들어가므로(D50) 편집기 하나에 세션 하나 */
+export function useEditBase<T extends TableName>(table: T, row: RowByTable[T] | undefined) {
+  const session = useRef<ReturnType<typeof createEditSession<T>> | null>(null);
+  if (!session.current) session.current = createEditSession(table, row);
+  useEffect(() => {
+    const s = session.current!;
+    s.revive();
+    return () => s.dispose();
+  }, []);
+  return session.current.submit;
 }

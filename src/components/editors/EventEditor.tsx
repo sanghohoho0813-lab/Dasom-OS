@@ -60,7 +60,7 @@ function EventForm({ ev, preset, onDone }: { ev?: CalEvent; preset?: Partial<Cal
     setSaving(true);
     const payload = { ...d, reminder_minutes: d.all_day && d.reminder_minutes !== null && d.reminder_minutes < 1440 ? null : d.reminder_minutes };
     if (ev) {
-      const ok = await submitEdit(payload, (patch) => updateEvent(ev.id, patch));
+      const ok = await submitEdit(payload, (patch, editor) => updateEvent(ev.id, patch, editor));
       setSaving(false);
       if (ok) onDone();
       return;

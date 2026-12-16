@@ -52,3 +52,4 @@ AppShell 구성: 상단 시계, 사이드바 또는 하단 메뉴, 전체 메뉴
 - 편집 시트(`task-editor`·`event-editor`·`note-editor`·`business-editor`): 모바일 키보드가 열려 시트를 올린 동안 `data-keyboard="open"`(D54).
 - 서버(LIVE) E2E: `tests/live/live.spec.ts` — `/login`(`login-*`), 홈 첫 등록(`onboarding`·`onb-biz`·`onb-register`), `/tasks`, `/calendar`, `/businesses`·상세, 두 기기 동기화·충돌, RLS(REST). 실행은 SETUP §7-2.
 - 첫날 흐름 E2E: `tests/e2e/first-day.spec.ts`.
+- LIVE E2E(로컬 Supabase): `tests/live/live.spec.ts` 10개 — 반복 업무 완료(`fab` → `task-more` → `task-recurrence` `매주` → `task-check`)가 서버에 남는지 포함(D57). 경로 변경 없음.

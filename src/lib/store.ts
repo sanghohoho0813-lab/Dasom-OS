@@ -85,10 +85,13 @@ export async function initData(r: Repository): Promise<void> {
   }
 }
 
-/** 외부 변경(다른 기기·탭) 반영. 진행 중인 쓰기가 있으면 끝난 뒤 실행 */
-export function refreshData(): Promise<void> {
+/**
+ * 외부 변경(다른 기기·탭) 반영. 진행 중인 쓰기가 있으면 끝난 뒤 실행.
+ * fresh: 이미 진행 중인 읽기는 지금보다 먼저 시작했을 수 있으므로, 끝난 뒤 한 번 더 읽는다(충돌 직후 판단용).
+ */
+export function refreshData(opts: { fresh?: boolean } = {}): Promise<void> {
   if (!repo) return Promise.resolve();
-  if (refreshing) return refreshing;
+  if (refreshing) return opts.fresh ? refreshing.then(() => refreshData()) : refreshing;
   refreshing = (async () => {
     try {
       await Promise.all([...queues.values()].map((p) => p.catch(() => undefined)));
@@ -181,28 +184,13 @@ function setRows<T extends TableName>(table: T, fn: (rows: RowByTable[T][]) => R
 }
 
 /**
- * 편집기 저장 중인 항목(table:id). 여기서 버전 충돌이 나면 일반 안내를 띄우지 않고 기록만 해 두고,
- * 편집기가 최신 내용을 다시 읽은 뒤 '어느 칸이 먼저 바뀌었는지'를 직접 알린다(useEditBase).
- * 서버(LIVE)는 다른 기기의 변경이 화면에 늦게 오므로, 이 경로가 없으면 안내가 두 번 나오고 저장을 세 번 눌러야 했다(5차).
+ * 편집기 저장 한 번에만 쓰는 표시(5차, D52).
+ * 이 표시를 넘긴 저장이 '다른 기기에서 먼저 바뀜'(버전 충돌)으로 거절되면 일반 안내·새로 읽기를 하지 않고
+ * 화면 값을 되돌린 뒤 conflict=true로 알린다. 편집기가 최신 내용을 읽고 어느 칸이 바뀌었는지 직접 알린다(useEditBase).
+ * 같은 항목이라도 이 표시 없이 한 저장(완료 체크·되돌리기 등)은 기존처럼 안내한다.
  */
-const editorSaves = new Map<string, number>();
-const editorConflicts = new Set<string>();
-const editKey = (table: TableName, id: Id) => `${table}:${id}`;
-
-export function beginEditorSave(table: TableName, id: Id): () => void {
-  const k = editKey(table, id);
-  editorSaves.set(k, (editorSaves.get(k) ?? 0) + 1);
-  editorConflicts.delete(k);
-  return () => {
-    const n = (editorSaves.get(k) ?? 1) - 1;
-    if (n <= 0) editorSaves.delete(k);
-    else editorSaves.set(k, n);
-  };
-}
-
-/** 편집기 저장 중에 충돌이 있었는지(읽으면 지운다) */
-export function takeEditorConflict(table: TableName, id: Id): boolean {
-  return editorConflicts.delete(editKey(table, id));
+export interface EditorSave {
+  conflict: boolean;
 }
 
 function failToast(e: unknown) {
@@ -233,6 +221,7 @@ export async function patchRow<T extends TableName>(
   table: T,
   id: Id,
   patch: Partial<RowByTable[T]>,
+  editor?: EditorSave,
 ): Promise<boolean> {
   const before = getRow(table, id);
   if (!before) return false;
@@ -252,10 +241,11 @@ export async function patchRow<T extends TableName>(
     notifyChanged();
     return true;
   } catch (e) {
-    if (!(e instanceof ConflictError)) {
+    if (!(e instanceof ConflictError) || editor) {
       setRows(table, (rows) => rows.map((r) => (r.id === id ? ({ ...r, ...prevValues } as RowByTable[T]) : r)));
-    } else if (editorSaves.has(editKey(table, id))) {
-      editorConflicts.add(editKey(table, id)); // 편집기가 최신 내용을 읽고 직접 알린다
+    }
+    if (e instanceof ConflictError && editor) {
+      editor.conflict = true; // 편집기가 최신 내용을 읽고 직접 알린다
       return false;
     }
     failToast(e);

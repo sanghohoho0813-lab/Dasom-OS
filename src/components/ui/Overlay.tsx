@@ -25,14 +25,25 @@ function unlockScroll() {
  * iOS·Android(Chrome 108+)는 키보드가 열려도 레이아웃 크기는 그대로이고 보이는 영역(visualViewport)만 줄어든다.
  * 주소창이 접히는 정도의 작은 변화는 무시한다(80px 미만).
  */
-export function keyboardInset(innerHeight: number, vv: { height: number; offsetTop: number } | null | undefined): number {
-  if (!vv) return 0;
-  const inset = Math.round(innerHeight - vv.height - vv.offsetTop);
-  return inset >= 80 ? inset : 0;
+export function keyboardInset(
+  innerHeight: number,
+  vv: { height: number; offsetTop: number } | null | undefined,
+): { bottom: number; maxHeight: number } | null {
+  if (!vv) return null;
+  // 키보드가 열렸는지는 줄어든 높이로만 본다(iOS가 보이는 영역을 위아래로 옮겨도(offsetTop) 키보드는 그대로)
+  const kb = Math.round(innerHeight - vv.height);
+  if (kb < 80) return null;
+  const top = Math.max(0, Math.round(vv.offsetTop));
+  return {
+    // 시트 아래끝 = 보이는 영역 아래끝
+    bottom: Math.max(0, kb - top),
+    // 시트 위끝이 보이는 영역 위로 넘어가지 않게
+    maxHeight: Math.round(Math.min(vv.height, innerHeight - top)) - 12,
+  };
 }
 
 function useKeyboardInset(active: boolean) {
-  const [state, setState] = useState<{ inset: number; height: number } | null>(null);
+  const [state, setState] = useState<{ bottom: number; maxHeight: number } | null>(null);
   useEffect(() => {
     const vv = window.visualViewport;
     if (!active || !vv) return;
@@ -41,8 +52,8 @@ function useKeyboardInset(active: boolean) {
     const update = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
-        const inset = wide.matches ? 0 : keyboardInset(window.innerHeight, vv);
-        setState(inset ? { inset, height: Math.round(vv.height) } : null);
+        const next = wide.matches ? null : keyboardInset(window.innerHeight, vv);
+        setState((prev) => (prev && next && prev.bottom === next.bottom && prev.maxHeight === next.maxHeight ? prev : next));
       });
     };
     update();
@@ -225,7 +236,7 @@ export function Overlay({
         aria-label={title ? undefined : ariaLabel}
         tabIndex={-1}
         className={`${panelClass} outline-none`}
-        style={keyboard ? { bottom: keyboard.inset, maxHeight: keyboard.height - 12, paddingBottom: 0 } : undefined}
+        style={keyboard ? { bottom: keyboard.bottom, maxHeight: keyboard.maxHeight, paddingBottom: 0 } : undefined}
         data-testid={testId}
         data-variant={variant}
         data-keyboard={keyboard ? 'open' : undefined}

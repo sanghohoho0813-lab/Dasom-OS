@@ -43,6 +43,17 @@ begin
   get diagnostics n = row_count;
   assert n = 0, 'stale version update must affect 0 rows';
 
+  -- 본인 항목끼리의 연결은 허용(반복 업무 완료 = 다음 회차 연결, 메모→업무 전환) — 5차에서 찾은 정책 오류의 회귀 검사
+  insert into public.tasks (id, title) values ('44444444-4444-4444-8444-444444444444', '다음 회차');
+  update public.tasks set spawned_task_id = '44444444-4444-4444-8444-444444444444' where id = '22222222-2222-4222-8222-222222222222';
+  get diagnostics n = row_count;
+  assert n = 1, 'own spawned_task_id link must be allowed';
+  insert into public.tasks (title, source_note_id, spawned_task_id)
+    values ('메모에서 만든 업무', '33333333-3333-4333-8333-333333333333', '44444444-4444-4444-8444-444444444444');
+  update public.notes set converted_task_id = '44444444-4444-4444-8444-444444444444' where id = '33333333-3333-4333-8333-333333333333';
+  get diagnostics n = row_count;
+  assert n = 1, 'own converted_task_id link must be allowed';
+
   -- 소유자 변경 시도 무시
   update public.tasks set owner_id = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb' where id = '22222222-2222-4222-8222-222222222222';
   assert (select owner_id from public.tasks where id = '22222222-2222-4222-8222-222222222222') = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'owner_id immutable';

@@ -86,7 +86,7 @@ function TaskForm({ task, preset, onDone }: { task?: Task; preset?: Partial<Task
     if (!payload.due_on) payload.due_time = null;
     if (payload.recurrence && !payload.due_on) payload.due_on = todayKst();
     if (editing) {
-      const ok = await submitEdit(payload, (patch) => updateTask(task!.id, patch));
+      const ok = await submitEdit(payload, (patch, editor) => updateTask(task!.id, patch, editor));
       setSaving(false);
       if (ok) onDone();
       return;

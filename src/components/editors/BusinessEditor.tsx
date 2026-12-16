@@ -64,7 +64,7 @@ function BusinessForm({ biz, kindPreset, onDone, onDeleted }: { biz?: Business; 
     }
     const payload = { name, short_name: shortName.trim() || null, kind, status, icon, color, external_ax_url: axUrl.trim() || null, info: cleanInfo };
     if (editing) {
-      const ok = await submitEdit(payload, (patch) => updateBusiness(biz!.id, patch));
+      const ok = await submitEdit(payload, (patch, editor) => updateBusiness(biz!.id, patch, editor));
       setSaving(false);
       if (ok) onDone();
     } else {

@@ -6,7 +6,8 @@ import { describe, expect, it } from 'vitest';
 import { buildBackup, parseBackup, type ParsedBackup } from '@/lib/backup';
 import { makeBusiness, makeEvent, makeNote, makeTask } from '@/lib/factory';
 import { buildBasicSeed, buildSampleSeed } from '@/lib/repo/demoSeed';
-import { planTransfer, type LiveSnapshot } from '@/lib/transfer';
+import { noteToTaskTitle } from '@/lib/domain';
+import { OVERRIDABLE, planTransfer, type LiveSnapshot } from '@/lib/transfer';
 import type { DataSnapshot } from '@/lib/types';
 
 const NOW = new Date('2026-12-16T03:00:00.000Z');
@@ -162,5 +163,87 @@ describe('planTransfer — 예시 데이터 체험', () => {
     const plan = planTransfer(parsed(snap, { mode: 'demo', experience: null }), liveAfterOnboarding());
     if (!plan.ok) throw new Error('plan');
     expect(plan.items).toHaveLength(0);
+  });
+});
+
+describe('planTransfer — Red Team 보완(5차)', () => {
+  it("'기본 체험' 표시 파일에 섞인 예시(예시 백업을 복원한 경우)도 빼고, 예시 메모를 업무로 바꾼 것도 뺀다", () => {
+    const snap = buildBasicSeed();
+    const sample = buildSampleSeed();
+    snap.tasks.push(...sample.tasks.map((t) => ({ ...t, business_id: null, scope: 'personal' as const })));
+    snap.events.push(...sample.events.map((e) => ({ ...e, business_id: null, scope: 'common' as const })));
+    const note = sample.notes[0];
+    snap.tasks.push(makeTask({ title: noteToTaskTitle(note.body).title, scope: 'personal' }));
+    const plan = planTransfer(parsed(snap, { mode: 'demo', experience: 'basic' }), liveAfterOnboarding());
+    if (!plan.ok) throw new Error('plan');
+    expect(plan.items).toHaveLength(0);
+    expect(plan.skipped.every((s) => s.reason === 'sample')).toBe(true);
+  });
+
+  it('예시와 제목이 같은 내 업무는 미리보기에서 골라(include) 옮길 수 있다', () => {
+    const snap = buildBasicSeed();
+    const title = buildSampleSeed().tasks[0].title;
+    snap.tasks.push(makeTask({ title, scope: 'personal' }));
+    const src = parsed(snap, { mode: 'demo', experience: 'basic' });
+    const id = src.tables.tasks[0].id;
+    const before = planTransfer(src, liveAfterOnboarding());
+    if (!before.ok) throw new Error('plan');
+    expect(before.skipped.find((s) => s.sourceId === id)?.reason).toBe('sample');
+    const after = planTransfer(src, liveAfterOnboarding(), { include: new Set([id]) });
+    if (!after.ok) throw new Error('plan');
+    expect(after.items.map((i) => i.label)).toEqual([title]);
+  });
+
+  it('완료한 업무와 같은 제목의 열린 업무가 함께 있으면 열린 업무가 빠지지 않는다', () => {
+    const snap = buildBasicSeed();
+    snap.tasks.push(
+      { ...makeTask({ title: '주간 보고', scope: 'personal', status: 'done' }), updated_at: '2026-12-10T00:00:00.000Z' },
+      { ...makeTask({ title: '주간 보고', scope: 'personal', status: 'todo' }), updated_at: '2026-12-01T00:00:00.000Z' },
+    );
+    const plan = planTransfer(parsed(snap, { mode: 'demo', experience: 'basic' }), liveAfterOnboarding());
+    if (!plan.ok) throw new Error('plan');
+    const statuses = plan.items.map((i) => (i.row as { status: string }).status).sort();
+    expect(statuses).toEqual(['done', 'todo']);
+    // 이미 옮긴 뒤 다시 실행하면 둘 다 중복
+    const again = planTransfer(parsed(snap, { mode: 'demo', experience: 'basic' }), { ...liveAfterOnboarding(), tasks: plan.items.map((i) => i.row as never) });
+    if (!again.ok) throw new Error('plan');
+    expect(again.items).toHaveLength(0);
+  });
+
+  it('파일 안의 같은 열린 업무는 가장 최근에 고친 것 하나만, 나머지는 이유와 함께 보인다', () => {
+    const snap = buildBasicSeed();
+    const older = { ...makeTask({ title: '견적 회신', scope: 'personal', memo: '예전 메모' }), updated_at: '2026-12-01T00:00:00.000Z' };
+    const newer = { ...makeTask({ title: '견적 회신', scope: 'personal', status: 'waiting', memo: '새 메모' }), updated_at: '2026-12-12T00:00:00.000Z' };
+    snap.tasks.push(older, newer);
+    const plan = planTransfer(parsed(snap, { mode: 'demo', experience: 'basic' }), liveAfterOnboarding());
+    if (!plan.ok) throw new Error('plan');
+    expect(plan.items).toHaveLength(1);
+    expect((plan.items[0].row as { memo: string }).memo).toBe('새 메모');
+    expect(plan.skipped.find((s) => s.sourceId === older.id)?.reason).toBe('duplicate-in-file');
+    const both = planTransfer(parsed(snap, { mode: 'demo', experience: 'basic' }), liveAfterOnboarding(), { include: new Set([older.id]) });
+    if (!both.ok) throw new Error('plan');
+    expect(both.items).toHaveLength(2);
+  });
+
+  it('파일에 없는 사업체를 가리키던 항목은 개인으로 몰래 옮기지 않는다(골라야 옮김)', () => {
+    const snap = buildBasicSeed();
+    const lost = makeTask({ title: '사업체 잃은 업무', business_id: 'no-such-business' });
+    snap.tasks.push(lost);
+    const src = parsed(snap, { mode: 'demo', experience: 'basic' });
+    expect(src.orphaned.has(lost.id)).toBe(true);
+    // 복원(D38)은 앱 규칙대로 개인으로 풀어 둔 상태 그대로
+    expect(src.tables.tasks.find((t) => t.id === lost.id)).toMatchObject({ business_id: null, scope: 'personal' });
+    const plan = planTransfer(src, liveAfterOnboarding());
+    if (!plan.ok) throw new Error('plan');
+    expect(plan.items).toHaveLength(0);
+    expect(plan.skipped.find((s) => s.sourceId === lost.id)?.reason).toBe('unknown-business');
+    const chosen = planTransfer(src, liveAfterOnboarding(), { include: new Set([lost.id]) });
+    if (!chosen.ok) throw new Error('plan');
+    expect(chosen.items[0].row).toMatchObject({ business_id: null, scope: 'personal' });
+  });
+
+  it('서버 중복과 휴지통은 include로도 풀리지 않는다', () => {
+    expect(OVERRIDABLE.has('duplicate')).toBe(false);
+    expect(OVERRIDABLE.has('deleted')).toBe(false);
   });
 });

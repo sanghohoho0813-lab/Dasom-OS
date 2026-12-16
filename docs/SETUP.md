@@ -7,7 +7,7 @@
 **한눈에 보는 순서 (약 20분)**
 
 1. Supabase 프로젝트 만들기 → 회원가입 끄기 → 실장님 계정 만들기(§2-1~3)
-2. SQL 4개 실행 → 허용 계정 1줄 → 확인 SQL 실행(§2-4~6)
+2. SQL 5개 실행 → 허용 계정 1줄 → 확인 SQL 실행(§2-4~6)
 3. Vercel 환경변수 6개 입력 → Redeploy(§3, §4)
 4. 휴대폰으로 로그인 → 첫 화면에서 사업체 이름 확인 후 `5곳 등록`(§5)
 
@@ -37,12 +37,15 @@ npm run dev
    2. `supabase/migrations/20261210000002_indexes.sql`
    3. `supabase/migrations/20261210000003_rls.sql`
    4. `supabase/migrations/20261210000004_hardening.sql`
-   - Supabase CLI를 쓰면 `supabase link` 후 `supabase db push`로 같은 4개가 적용된다.
+   5. `supabase/migrations/20261216000005_fix_task_self_reference.sql` — 반복 업무 완료가 서버에서 거절되던 정책 오류 수정(5차, D57).
+      **1–4번을 이미 적용한 서버라면 이 파일 하나만 더 실행**하면 된다(여러 번 실행해도 같음).
+   - Supabase CLI를 쓰면 `supabase link` 후 `supabase db push`로 같은 5개가 적용된다.
 5. 허용 계정을 등록한다.
    - `supabase/allowlist.example.sql`을 참고해 이메일을 소문자로 넣는다(SQL Editor에서 이메일만 바꿔 실행).
    - 이메일이 들어간 SQL 파일은 저장소에 커밋하지 않는다.
 6. **확인 SQL**: `supabase/verify_golive.sql`을 SQL Editor에서 실행한다(읽기 전용).
-   - 1–7번 줄이 모두 `true`면 된다. 테이블·RLS·정책 31개·익명 차단·허용 계정·이메일 인증·예시 데이터 0건을 본다.
+   - 모든 줄이 `true`면 된다. 테이블·RLS·정책 31개·정책마다 로그인/본인 확인/허용 목록·반복 업무 정책 수정(5번)·익명 차단·허용 계정·이메일 인증·예시 데이터 0건을 본다.
+   - `3-2`가 false면 5번 마이그레이션을 적용하지 않은 것이다. `3`·`3-1`이 false면 detail에 나온 정책을 확인한다(직접 추가한 정책이 있으면 31개를 넘는다).
    - `6`이 false면 3번에서 `Auto Confirm`을 켜지 않았거나 허용 계정 이메일과 철자가 다르다.
 7. Project Settings > API에서 `Project URL`과 `anon public` 키를 확인한다.
    - `service_role` 키는 앱에 넣지 않는다.
@@ -139,7 +142,7 @@ DASOM_PRESET_DEMO=        # 비워 두면 DEMO 화면에는 실제 이름을 숨
 
 1. 도커와 Supabase CLI를 준비하고, 빈 폴더에서 `supabase init` 후 이 저장소의 `supabase/migrations/*.sql`을 그 폴더의 `supabase/migrations/`에 복사한다.
 2. `supabase start -x realtime,storage-api,imgproxy,studio,edge-runtime,logflare,vector,supavisor,postgres-meta,mailpit`
-   - 마이그레이션 4개가 실제 Supabase 이미지에 적용된다. `supabase status`에 API 주소와 anon 키가 나온다(로컬 전용 공개 값).
+   - 마이그레이션 5개가 실제 Supabase 이미지에 적용된다. `supabase status`에 API 주소와 anon 키가 나온다(로컬 전용 공개 값).
 3. 시험 계정 2개를 만든다(관리 API, `email_confirm: true`): `owner@example.test`(허용), `outsider@example.test`(허용 안 함). 비밀번호는 `test-pass-1234`.
    그리고 `insert into public.allowed_users (email) values ('owner@example.test');`
 4. 저장소 복사본에서 아래 값으로 `npm run build` 후 `npx next start -p 3300` (값은 명령 앞에 붙이거나 셸에서 export, `.env.local` 금지):

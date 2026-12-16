@@ -14,7 +14,7 @@ import {
   safeUrl,
 } from './domain';
 import { makeBusiness, makeContact, makeEvent, makeLink, makeMilestone, makeNote, makeTask } from './factory';
-import { createRow, patchRow, purgeRow, refreshData, saveProfile, useData } from './store';
+import { createRow, patchRow, purgeRow, refreshData, saveProfile, useData, type EditorSave } from './store';
 import { toast } from './toast';
 import { planPresetRegistration, type PresetChoice } from './onboard';
 import type { PresetBusiness } from './preset';
@@ -85,7 +85,7 @@ function statusPatch(t: Task, status: TaskStatus): Partial<Task> {
   return patch;
 }
 
-export async function updateTask(id: Id, patch: Partial<Task>): Promise<boolean> {
+export async function updateTask(id: Id, patch: Partial<Task>, editor?: EditorSave): Promise<boolean> {
   const t = state().tasks.find((x) => x.id === id);
   if (!t) return false;
   const clean = sanitizeTask(patch);
@@ -94,27 +94,27 @@ export async function updateTask(id: Id, patch: Partial<Task>): Promise<boolean>
     return false;
   }
   if (clean.status && clean.status !== t.status) {
-    if (clean.status === 'done') return completeTask(id, clean);
-    if (t.status === 'done') return reopenTask(id, clean.status, clean);
+    if (clean.status === 'done') return completeTask(id, clean, editor);
+    if (t.status === 'done') return reopenTask(id, clean.status, clean, editor);
     Object.assign(clean, statusPatch(t, clean.status));
   }
-  return patchRow('tasks', id, clean);
+  return patchRow('tasks', id, clean, editor);
 }
 
 /** 같은 업무를 동시에 두 번 완료 처리하지 않도록(연타·느린 네트워크) 진행 중인 id */
 const completing = new Set<Id>();
 
-export async function completeTask(id: Id, extra: Partial<Task> = {}): Promise<boolean> {
+export async function completeTask(id: Id, extra: Partial<Task> = {}, editor?: EditorSave): Promise<boolean> {
   if (completing.has(id)) return false;
   completing.add(id);
   try {
-    return await completeTaskOnce(id, extra);
+    return await completeTaskOnce(id, extra, editor);
   } finally {
     completing.delete(id);
   }
 }
 
-async function completeTaskOnce(id: Id, extra: Partial<Task>): Promise<boolean> {
+async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSave): Promise<boolean> {
   const t = state().tasks.find((x) => x.id === id);
   if (!t || t.status === 'done') return false;
   const merged = { ...t, ...extra };
@@ -136,11 +136,16 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>): Promise<boolean> 
   }
   // 다음 회차를 먼저 저장해야 완료 업무가 참조(FK)할 수 있다
   if (spawned && !(await createRow('tasks', spawned))) return false;
-  const ok = await patchRow('tasks', id, {
-    ...extra,
-    ...statusPatch(t, 'done'),
-    spawned_task_id: spawned?.id ?? null,
-  });
+  const ok = await patchRow(
+    'tasks',
+    id,
+    {
+      ...extra,
+      ...statusPatch(t, 'done'),
+      spawned_task_id: spawned?.id ?? null,
+    },
+    editor,
+  );
   if (!ok) {
     if (spawned) await purgeRow('tasks', spawned.id);
     return false;
@@ -151,10 +156,10 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>): Promise<boolean> 
   return true;
 }
 
-export async function reopenTask(id: Id, status: TaskStatus = 'todo', extra: Partial<Task> = {}): Promise<boolean> {
+export async function reopenTask(id: Id, status: TaskStatus = 'todo', extra: Partial<Task> = {}, editor?: EditorSave): Promise<boolean> {
   const t = state().tasks.find((x) => x.id === id);
   if (!t) return false;
-  const ok = await patchRow('tasks', id, { ...extra, ...statusPatch(t, status), spawned_task_id: null });
+  const ok = await patchRow('tasks', id, { ...extra, ...statusPatch(t, status), spawned_task_id: null }, editor);
   if (!ok) return false;
   // 완료로 자동 생성된 다음 회차가 아직 손대지 않은 상태면 함께 정리
   if (t.spawned_task_id) {
@@ -244,13 +249,13 @@ export async function addEvent(input: EventInput): Promise<CalEvent | null> {
   return saved;
 }
 
-export async function updateEvent(id: Id, patch: Partial<CalEvent>): Promise<boolean> {
+export async function updateEvent(id: Id, patch: Partial<CalEvent>, editor?: EditorSave): Promise<boolean> {
   const clean = sanitizeEvent(patch);
   if (clean.title !== undefined && !clean.title) {
     toast('일정 제목을 입력해 주세요.', { tone: 'error' });
     return false;
   }
-  return patchRow('events', id, clean);
+  return patchRow('events', id, clean, editor);
 }
 
 /* ───────────── 메모 ───────────── */
@@ -266,7 +271,7 @@ export async function addNote(input: Partial<Note> & { body: string }): Promise<
   return saved;
 }
 
-export async function updateNote(id: Id, patch: Partial<Note>): Promise<boolean> {
+export async function updateNote(id: Id, patch: Partial<Note>, editor?: EditorSave): Promise<boolean> {
   const clean = { ...patch };
   if (clean.body !== undefined) {
     clean.body = cleanText(clean.body, LIMITS.note);
@@ -276,7 +281,7 @@ export async function updateNote(id: Id, patch: Partial<Note>): Promise<boolean>
     }
   }
   if (clean.business_id) clean.scope = null;
-  return patchRow('notes', id, clean);
+  return patchRow('notes', id, clean, editor);
 }
 
 export async function convertNoteToTask(noteId: Id): Promise<Task | null> {
@@ -391,7 +396,7 @@ export async function registerPresetBusinesses(
   }
 }
 
-export async function updateBusiness(id: Id, patch: Partial<Business>): Promise<boolean> {
+export async function updateBusiness(id: Id, patch: Partial<Business>, editor?: EditorSave): Promise<boolean> {
   const clean = { ...patch };
   if (clean.name !== undefined) {
     clean.name = cleanText(clean.name, LIMITS.name);
@@ -409,7 +414,7 @@ export async function updateBusiness(id: Id, patch: Partial<Business>): Promise<
       return false;
     }
   }
-  return patchRow('businesses', id, clean);
+  return patchRow('businesses', id, clean, editor);
 }
 
 export async function moveBusiness(id: Id, dir: -1 | 1): Promise<void> {

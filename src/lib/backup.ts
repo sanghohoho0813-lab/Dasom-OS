@@ -68,6 +68,11 @@ export interface ParsedBackup {
   sourceMode: AppMode | null;
   /** DEMO 백업이면 어느 체험에서 만든 파일인지(기본 체험/예시 데이터). 알 수 없으면 null */
   sourceExperience: 'basic' | 'sample' | null;
+  /**
+   * 파일 안에 없는 사업체를 가리키던 업무·일정·메모 id. 복원(D38)은 앱 규칙대로 '개인'으로 풀어 넣고,
+   * 서버로 옮기기(D53)는 원래 구분을 알 수 없으므로 사용자가 고르기 전에는 옮기지 않는다.
+   */
+  orphaned: ReadonlySet<string>;
 }
 
 export type ParseResult = { ok: true; backup: ParsedBackup } | { ok: false; error: string };
@@ -314,9 +319,16 @@ export function parseBackup(textIn: string, opts: { now?: Date } = {}): ParseRes
   const milestones = convert(arr('milestones'), (r) => toMilestone(r, now, biz));
   const contacts = convert(arr('contacts'), (r) => toContact(r, now, biz));
   const links = convert(arr('links'), (r) => toLink(r, now, biz));
-  const tasks = convert(arr('tasks'), (r) => toTask(r, now, biz));
-  const events = convert(arr('events'), (r) => toEvent(r, now, biz));
-  const notes = convert(arr('notes'), (r) => toNote(r, now, biz));
+  // 없는 사업체를 가리키던 항목 표시(받아들인 항목만)
+  const lostOwner = new WeakSet<object>();
+  const mark = <R extends object>(r: Raw, row: R | null): R | null => {
+    if (row && typeof r.business_id === 'string' && r.business_id && !biz.has(r.business_id)) lostOwner.add(row);
+    return row;
+  };
+  const tasks = convert(arr('tasks'), (r) => mark(r, toTask(r, now, biz)));
+  const events = convert(arr('events'), (r) => mark(r, toEvent(r, now, biz)));
+  const notes = convert(arr('notes'), (r) => mark(r, toNote(r, now, biz)));
+  const orphaned = new Set<string>([...tasks.rows, ...events.rows, ...notes.rows].filter((r) => lostOwner.has(r)).map((r) => r.id));
 
   // 다른 항목을 가리키는 칸은 가져온 항목 안에 있을 때만 유지
   const taskIds = new Set(tasks.rows.map((t) => t.id));
@@ -355,6 +367,7 @@ export function parseBackup(textIn: string, opts: { now?: Date } = {}): ParseRes
       exportedAt: tsOrNull(data.exported_at),
       sourceMode: data.mode === 'demo' || data.mode === 'live' ? data.mode : null,
       sourceExperience: data.experience === 'basic' || data.experience === 'sample' ? data.experience : null,
+      orphaned,
     },
   };
 }
