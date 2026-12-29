@@ -497,3 +497,41 @@ test('응답을 잃은 완료 뒤에 같은 업무를 바로 고쳐도, 다른 �
   await rowOf(page, '응답을 잃은 뒤 고칠 일').getByTestId('task-open').click();
   await expect(page.locator('#task-memo')).toHaveValue('응답을 잃은 메모');
 });
+
+test('연락처: 저장하는 사이 화면을 옮겨도 잠긴 채 끝나고, 응답을 잃은 뒤 다음 사람을 적어도 앞사람이 남음', async ({ page, request }) => {
+  const id = await makeBusiness(request, '연락처 시험 사업체');
+  await login(page, `/businesses/${id}`);
+  const box = page.getByTestId('contacts');
+  const field = (label: string) => box.getByLabel(label, { exact: true });
+  const save = () => box.getByRole('button', { name: '저장', exact: true }).click();
+  const person = (name: string) => box.locator('li').filter({ hasText: name });
+
+  // 저장이 느린 동안 다른 탭에 다녀옴
+  await page.route('**/rest/v1/contacts*', async (r) => {
+    if (r.request().method() === 'POST') await new Promise((x) => setTimeout(x, 2500));
+    return r.continue();
+  });
+  await box.getByRole('button', { name: '연락처 추가' }).click();
+  await field('이름').fill('시험 담당 하나');
+  await save();
+  await page.getByTestId('biz-tab-tasks').click();
+  await page.getByTestId('biz-tab-overview').click();
+  await expect(field('메모')).toHaveAttribute('readonly', '');
+  await expect(field('이름')).toHaveCount(0); // 저장이 끝나면 닫힌다
+  await expect(person('시험 담당 하나')).toHaveCount(1);
+  await page.unroute('**/rest/v1/contacts*');
+
+  // 저장은 됐는데 응답만 잃음 → 그 자리에 다음 사람을 적어 저장
+  await loseResponses(page, 'POST', 3, 'contacts');
+  await page.route('**/rest/v1/links*', (r) => r.abort()); // 아직 목록도 다시 읽지 못한다
+  await box.getByRole('button', { name: '연락처 추가' }).click();
+  await field('이름').fill('시험 담당 둘');
+  await save();
+  await expect(toastWith(page, '저장하지 못했어요')).toBeVisible({ timeout: 15_000 });
+  await field('이름').fill('시험 담당 셋');
+  await save();
+  await expect(field('이름')).toHaveCount(0);
+  await page.unroute('**/rest/v1/links*');
+  await page.reload();
+  for (const name of ['하나', '둘', '셋']) await expect(person(`시험 담당 ${name}`)).toHaveCount(1);
+});

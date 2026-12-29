@@ -148,7 +148,7 @@ export function Segmented<T extends string>({
             data-testid={o.testId}
             onClick={() => onChange(o.value)}
             className={cx(
-              'press flex min-h-11 flex-1 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-[0.9375rem] font-semibold',
+              'press flex min-h-11 flex-1 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-xl px-2 text-[0.9375rem] sm:gap-1.5 sm:px-3 font-semibold',
               on ? 'bg-surface text-ink shadow-1' : 'text-ink-3 hover:text-ink',
             )}
           >
@@ -175,6 +175,43 @@ export const TextInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLIn
       )}
       {...rest}
     />
+  );
+});
+
+/**
+ * 제목 입력칸. 긴 제목이 휴대폰에서 잘려 보이지 않게 글에 맞춰 줄이 늘어난다(뒤의 보이지 않는 글이 높이를 정한다).
+ * 한 줄 입력처럼 쓴다: Enter는 저장, 붙여 넣은 줄바꿈은 띄어쓰기로 바꾼다.
+ */
+export const TitleInput = forwardRef<
+  HTMLTextAreaElement,
+  Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & { value: string; onValue: (v: string) => void }
+>(function TitleInput({ className, value, onValue, ...rest }, ref) {
+  const text = 'col-start-1 row-start-1 min-h-14 w-full min-w-0 whitespace-pre-wrap break-words border px-4 py-3.5 leading-snug';
+  return (
+    <div className={cx('grid grid-cols-1 font-semibold', className)}>
+      <div aria-hidden="true" className={cx(text, 'invisible border-transparent')}>
+        {value + ' '}
+      </div>
+      <textarea
+        ref={ref}
+        rows={1}
+        value={value}
+        onChange={(e) => onValue(e.target.value.replace(/\s*\n\s*/g, ' '))}
+        onKeyDown={(e) => {
+          // 한글을 조합하는 중의 Enter는 글자를 확정하는 것이라 저장하지 않는다
+          if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return;
+          e.preventDefault();
+          e.currentTarget.form?.requestSubmit();
+        }}
+        enterKeyHint="done"
+        autoComplete="off"
+        className={cx(
+          text,
+          'resize-none overflow-hidden rounded-2xl border-transparent bg-surface-2 text-ink outline-none transition-colors focus:border-primary focus:bg-surface focus:ring-2 focus:ring-[color-mix(in_srgb,var(--t-primary)_16%,transparent)]',
+        )}
+        {...rest}
+      />
+    </div>
   );
 });
 

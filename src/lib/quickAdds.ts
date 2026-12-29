@@ -8,9 +8,11 @@
  */
 import { addTask } from './actions';
 import { dropDraft, readDrafts, type Draft } from './drafts';
+import { carryOverEdits } from './resume';
 import { draftSpace, onNextSync, useData } from './store';
 import { dismissToast, toast } from './toast';
 import type { Id } from './types';
+import { useUI } from './ui';
 
 /** 저장하지 못한 것들(먼저 적은 것부터). 저장 중인 것은 목록에 이미 보이므로 뺀다 */
 export function unsavedQuickAdds(space: string): Draft[] {
@@ -26,16 +28,18 @@ export function unsavedQuickAdds(space: string): Draft[] {
 }
 
 const sending = new Set<Id>();
-/** 저장이 끝날 때까지 '보내는 중'으로 둔다 */
-export async function sendQuickAdd(space: string | null, input: Parameters<typeof addTask>[0] & { id: Id }) {
-  sending.add(input.id);
-  try {
-    const saved = await addTask(input, { silent: true });
-    if (saved && space) dropDraft(space, 'task-quick', undefined, input.id);
-    return saved;
-  } finally {
-    sending.delete(input.id);
+/** 저장이 끝날 때까지 '보내는 중'으로 둔다. 실패하면 남겨 두고, 그사이 목록에서 열어 고치고 있었으면 새 업무 시트로 이어 쓰게 한다 */
+export async function sendQuickAdd(space: string | null, draft: Draft) {
+  sending.add(draft.uid);
+  const saved = await addTask({ ...(draft.patch as { title: string }), id: draft.uid }, { silent: true }).finally(() => sending.delete(draft.uid));
+  if (!space) return saved;
+  if (saved) dropDraft(space, 'task-quick', undefined, draft.uid);
+  else if (carryOverEdits(space, 'tasks', draft)) {
+    dropDraft(space, 'task-quick', undefined, draft.uid);
+    const sheet = useUI.getState().task;
+    if (sheet.open && sheet.resume === draft.uid) toast('저장하지 못했어요. 고친 내용까지 이 시트에 남아 있어요.', { tone: 'error' });
   }
+  return saved;
 }
 
 let shown: number | null = null;
@@ -63,7 +67,7 @@ async function resend(space: string) {
   if (draftSpace() !== space) return;
   let ok = 0;
   for (const d of unsavedQuickAdds(space)) {
-    if (await sendQuickAdd(space, { ...(d.patch as { title: string }), id: d.uid })) ok += 1;
+    if (await sendQuickAdd(space, d)) ok += 1;
     else break; // 연결이 아직이면 같은 안내를 여러 번 띄우지 않는다
   }
   if (ok) toast(ok > 1 ? `업무 ${ok}건을 등록했어요` : '업무를 등록했어요');

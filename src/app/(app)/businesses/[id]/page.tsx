@@ -3,7 +3,8 @@
  * 사업체 상세 — 이름·상태·다음 핵심 업무를 먼저, 나머지는 탭으로 단계적 노출
  */
 import Link from 'next/link';
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { create } from 'zustand';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
@@ -44,7 +45,7 @@ import { ui } from '@/lib/ui';
 import type { Business, Contact, Id, Milestone, MilestoneStatus } from '@/lib/types';
 import { BizIcon, StatusPill } from '@/components/biz/visual';
 import { AxLink } from '@/components/biz/AxLink';
-import { showResumeToast } from '@/components/editors/useDraft';
+import { showResumeToast } from '@/lib/resume';
 import { createEditSession } from '@/components/editors/useEditBase';
 import { EventRow, MoreLink, NoteRow, RowList, TaskRow } from '@/components/items';
 import { QuickAdd } from '@/components/QuickAdd';
@@ -125,7 +126,7 @@ function Milestones({ biz, items }: { biz: Business; items: Milestone[] }) {
         </ol>
         {adding && (
           <form
-            className="flex gap-2 py-3"
+            className="flex flex-wrap gap-2 py-3 sm:flex-nowrap"
             onSubmit={(e) => {
               e.preventDefault();
               if (title.trim()) void submit(title, async (rowId) => !!(await addMilestone(biz.id, title, rowId)), () => setTitle(''));
@@ -134,7 +135,7 @@ function Milestones({ biz, items }: { biz: Business; items: Milestone[] }) {
             <label htmlFor="ms-title" className="sr-only">
               항목 이름
             </label>
-            <TextInput readOnly={saving} id="ms-title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="항목 이름" maxLength={60} />
+            <TextInput readOnly={saving} id="ms-title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="항목 이름" maxLength={60} className="max-sm:basis-full" />
             <Button type="submit" variant="soft" disabled={!title.trim()} className="shrink-0">
               추가
             </Button>
@@ -248,60 +249,71 @@ interface ContactEdit {
   id?: Id;
   /** 새 연락처의 번호. 저장에 실패해 고쳐 다시 눌러도 하나만 생기게(D59) */
   newRowId: Id;
+  /** 보냈지만 저장됐는지 모르는 이름. 그 뒤 다른 사람을 적으면 새 번호를 쓴다(앞사람을 덮지 않게) */
+  tried?: string;
+  saving?: boolean;
   start: ContactForm;
   form: ContactForm;
   session?: ReturnType<typeof createEditSession<'contacts'>>;
 }
 const isDirty = (e: ContactEdit) => Object.keys(changedFields(e.start, e.form)).length > 0;
-/** 쓰던 연락처. 탭이나 화면을 옮겼다가 돌아와도 그대로 있게 한다(이 창에서만) */
-const keptContacts = new Map<string, ContactEdit>();
+/** 쓰는 중인 연락처(사업체마다 하나). 탭이나 화면을 옮겼다가 돌아와도 저장 중인 것까지 그대로 있게 한다(이 창에서만) */
+const useContactEdits = create<Record<string, ContactEdit | undefined>>(() => ({}));
 
 function Contacts({ biz }: { biz: Business }) {
   const router = useRouter();
   const contacts = useData((s) => s.contacts);
   const list = alive(contacts).filter((c) => c.business_id === biz.id);
   const place = `${draftSpace()}:${biz.id}`;
-  const [edit, setEditState] = useState<ContactEdit | null>(() => keptContacts.get(place) ?? null);
-  const setEdit = (next: ContactEdit | null) => {
-    if (next && isDirty(next)) keptContacts.set(place, next);
-    else keptContacts.delete(place);
-    setEditState(next);
-  };
-  const [saving, setSaving] = useState(false);
-  const shown = useRef<{ edit: ContactEdit | null; swap: (e: ContactEdit | null) => void } | null>(null);
+  const edit = useContactEdits((s) => s[place]);
+  const saving = !!edit?.saving;
+  const now = () => useContactEdits.getState()[place];
+  const put = (next?: ContactEdit) => useContactEdits.setState({ [place]: next });
   /** 바꿔 열거나 닫을 때, 쓰던 것이 있으면 `이어 쓰기`로 되돌릴 수 있게 한다 */
-  const swap = (next: ContactEdit | null) => {
-    if (saving) return; // 저장하는 중에는 그대로 둔다(곧 닫힌다)
-    setEdit(next);
-    if (!edit || !isDirty(edit)) return;
-    showResumeToast('저장하지 않고 닫았어요', 8000, () => {
-      if (shown.current) return shown.current.swap(edit);
-      // 그사이 다른 탭·화면으로 옮겼다: 연락처가 있는 화면으로 돌아가 연다
-      keptContacts.set(place, edit);
-      router.push(`/businesses/${biz.id}#contacts`);
-    });
+  const swap = (next?: ContactEdit) => {
+    const cur = now();
+    if (cur?.saving) return; // 저장하는 중에는 그대로 둔다(곧 닫힌다)
+    put(next);
+    if (cur && isDirty(cur)) offer(cur);
   };
-  useEffect(() => {
-    shown.current = { edit, swap };
-    return () => {
-      shown.current = null;
-    };
-  });
+  const offer = (kept: ContactEdit) =>
+    showResumeToast('저장하지 않고 닫았어요', 8000, () => {
+      if (now()?.saving) return offer(kept); // 다른 연락처를 저장하는 중: 끝난 뒤 다시 누를 수 있게
+      swap(kept);
+      // 그사이 다른 탭·화면으로 옮겼으면 연락처가 있는 곳으로 돌아간다
+      const path = `/businesses/${biz.id}`;
+      if (location.pathname !== path || !document.getElementById('contacts')) router.push(`${path}#contacts`);
+    });
   const open = (c?: Contact) => {
     if (c && edit?.id === c.id) return; // 고치고 있는 것을 다시 눌러도 쓰던 글을 지우지 않는다
     swap({ id: c?.id, newRowId: newId(), start: contactForm(c), form: contactForm(c), session: c && createEditSession('contacts', c) });
   };
-  const save = async ({ id, newRowId, form, session }: ContactEdit) => {
-    if (saving) return;
-    setSaving(true);
-    const ok = id && session ? await session.submit(form, (patch, editor) => updateContact(id, patch, editor)) : await addContact(biz.id, form, newRowId);
-    setSaving(false);
-    if (ok) setEdit(null);
+  const save = async (e: ContactEdit) => {
+    if (e.saving) return;
+    const { id, form, session } = e;
+    const name = form.name.trim();
+    const sent: ContactEdit = { ...e, newRowId: e.tried && e.tried !== name ? newId() : e.newRowId, tried: name, saving: true };
+    put(sent);
+    const ok = id && session ? await session.submit(form, (patch, editor) => updateContact(id, patch, editor)) : await addContact(biz.id, form, sent.newRowId);
+    put(ok ? undefined : { ...sent, saving: false });
   };
   const set = (k: keyof ContactForm) => (e: React.ChangeEvent<HTMLInputElement>) => {
-    const v = e.target.value;
-    if (edit) setEdit({ ...edit, form: { ...edit.form, [k]: v } });
+    if (edit && !saving) put({ ...edit, form: { ...edit.form, [k]: e.target.value } });
   };
+  // 답을 못 받았지만 실은 저장된 새 연락처: 목록에 그대로 보이면 입력칸을 닫는다
+  const landed = edit && !edit.id && !saving ? list.find((c) => c.id === edit.newRowId) : undefined;
+  const done = !!landed && Object.keys(changedFields(contactForm(landed), edit!.form)).length === 0;
+  useEffect(() => {
+    if (done) useContactEdits.setState({ [place]: undefined });
+  }, [done, place]);
+  // 아무것도 적지 않은 입력칸은 화면을 떠날 때 닫는다
+  useEffect(
+    () => () => {
+      const e = useContactEdits.getState()[place];
+      if (e && !e.saving && !isDirty(e)) useContactEdits.setState({ [place]: undefined });
+    },
+    [place],
+  );
   return (
     <section id="contacts" aria-label="연락처" className="scroll-mt-28" data-testid="contacts">
       <SectionTitle
@@ -367,16 +379,18 @@ function Contacts({ biz }: { biz: Business }) {
                   variant="danger"
                   icon={Trash2}
                   aria-label="연락처 삭제"
+                  disabled={saving}
                   className="px-4"
                   onClick={async () => {
-                    if (await softDelete('contacts', edit.id!)) setEdit(null);
+                    // 지우는 사이 다른 연락처를 열어 쓰고 있으면 그것은 그대로 둔다
+                    if ((await softDelete('contacts', edit.id!)) && now()?.id === edit.id) put(undefined);
                   }}
                 />
               )}
               <Button type="submit" variant="soft" disabled={!edit.form.name.trim()} className="flex-1">
                 저장
               </Button>
-              <Button variant="ghost" onClick={() => swap(null)} className="px-4">
+              <Button variant="ghost" onClick={() => swap()} className="px-4">
                 닫기
               </Button>
             </div>
@@ -629,7 +643,7 @@ function DetailInner() {
 
       <div className="mt-5 space-y-6" role="tabpanel">
         {tab === 'overview' && (
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <div className="space-y-6">
               <Milestones biz={biz} items={data.ms} />
               <BasicInfo biz={biz} />
@@ -643,7 +657,7 @@ function DetailInner() {
 
         {tab === 'tasks' && (
           <>
-            <QuickAdd preset={{ business_id: biz.id }} placeholder={`${biz.short_name || biz.name} 업무 입력 후 Enter`} testId="biz-quick-add" />
+            <QuickAdd preset={{ business_id: biz.id }} testId="biz-quick-add" />
             {data.open.length === 0 ? (
               <Card className="px-4">
                 <EmptyState compact icon={NotebookPen} title="열린 업무가 없어요" />
@@ -704,7 +718,7 @@ function DetailInner() {
                 <EmptyState compact icon={NotebookPen} title="메모가 없어요" />
               </Card>
             ) : (
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {data.bizNotes.map((n) => (
                   <NoteRow key={n.id} note={n} showBiz={false} />
                 ))}

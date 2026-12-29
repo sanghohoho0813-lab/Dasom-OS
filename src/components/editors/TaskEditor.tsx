@@ -14,7 +14,7 @@ import { useData } from '@/lib/store';
 import { ui, useUI } from '@/lib/ui';
 import type { Task, TaskStatus } from '@/lib/types';
 import { Overlay } from '../ui/Overlay';
-import { Button, cx, Segmented, TextArea, TextInput } from '../ui/primitives';
+import { Button, cx, Segmented, TextArea, TextInput, TitleInput } from '../ui/primitives';
 import {
   ChoiceRow,
   DateInput,
@@ -73,7 +73,7 @@ function TaskForm({ task, preset, resume, onDone }: { task?: Task; preset?: Part
   const [more, setMore] = useState(() => editing || (preset?.status ?? 'todo') !== 'todo');
   const [saving, setSaving] = useState(false);
   const today = useToday();
-  const titleRef = useRef<HTMLInputElement>(null);
+  const titleRef = useRef<HTMLTextAreaElement>(null);
   const slow = useSlow(saving);
   const edit = useEditBase('tasks', task);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }));
@@ -131,17 +131,15 @@ function TaskForm({ task, preset, resume, onDone }: { task?: Task; preset?: Part
         <label htmlFor="task-title" className="sr-only">
           업무 제목
         </label>
-        <TextInput
+        <TitleInput
           id="task-title"
           ref={titleRef}
           data-autofocus
           value={d.title}
-          onChange={(e) => set('title', e.target.value)}
+          onValue={(v) => set('title', v)}
           placeholder="무엇을 해야 하나요?"
           maxLength={200}
-          enterKeyHint="done"
-          autoComplete="off"
-          className="min-h-14 text-[1.125rem] font-semibold"
+          className="text-[1.125rem]"
           data-testid="task-title"
         />
         {!d.title.trim() && !editing && (

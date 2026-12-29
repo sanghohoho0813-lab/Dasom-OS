@@ -155,11 +155,12 @@ export function formatKDate(iso: ISODate, withYear = false): string {
   return `${withYear ? `${y}년 ` : ''}${m}월 ${d}일 (${wd})`;
 }
 
-/** 12.12 (토) / 다른 해: 2027.01.05 */
+/** 12.12 (토) / 석 달 넘게 떨어진 다른 해: 2027.05.05 */
 export function formatShortDate(iso: ISODate, today: ISODate): string {
   const [y, m, d] = iso.split('-').map(Number);
   const ty = Number(today.slice(0, 4));
-  if (y !== ty) return `${y}.${pad(m)}.${pad(d)}`;
+  // 연말·연초의 가까운 날은 연도보다 요일이 도움이 된다(12월 30일에 본 1월 1일 → 1.1 (금))
+  if (y !== ty && Math.abs(diffDays(today, iso)) > 90) return `${y}.${pad(m)}.${pad(d)}`;
   return `${m}.${d} (${WEEKDAYS_KO[weekdayOf(iso)]})`;
 }
 

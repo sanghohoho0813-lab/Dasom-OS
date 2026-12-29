@@ -15,7 +15,7 @@ import { toast } from '@/lib/toast';
 import { ui } from '@/lib/ui';
 import { NoteRow } from '@/components/items';
 import { OwnerPicker, type Owner } from '@/components/editors/controls';
-import { carryOverEdits } from '@/components/editors/useDraft';
+import { carryOverEdits } from '@/lib/resume';
 import { filterToOwner, OwnerFilterBar, useCreateFilter, useFilterBusinesses, useOwnerFilterParam } from '@/components/OwnerFilter';
 import { Fab } from '@/components/ui/Fab';
 import { Button, Card, EmptyState, PageTitle, TextArea } from '@/components/ui/primitives';
@@ -188,7 +188,7 @@ function NotesInner() {
           </Card>
         ) : (
           <>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="note-list">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3" data-testid="note-list">
               {list.slice(0, limit).map((n) => (
                 <NoteRow key={n.id} note={n} />
               ))}

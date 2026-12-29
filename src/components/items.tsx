@@ -191,7 +191,7 @@ export function NoteRow({ note, showBiz = true }: { note: Note; showBiz?: boolea
         <span className="min-w-0 flex-1">
           <span className="block break-any text-[1rem] font-semibold leading-snug text-ink">{lines[0] ?? ''}</span>
           {lines.length > 1 && (
-            <span className="mt-1 line-clamp-2 block break-any text-[0.9375rem] leading-relaxed text-ink-2">{lines.slice(1).join(' ')}</span>
+            <span className="mt-1 line-clamp-2 block whitespace-pre-line break-any text-[0.9375rem] leading-relaxed text-ink-2">{lines.slice(1).join('\n')}</span>
           )}
         </span>
         {note.pinned && <Pin size={16} className="mt-1 shrink-0 text-soft-fg" aria-label="고정됨" />}

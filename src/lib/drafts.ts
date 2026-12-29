@@ -64,12 +64,13 @@ function parse(raw: string | null, now: number): Draft[] {
   }
 }
 
-function store(key: string, list: Draft[]) {
+function store(key: string, list: Draft[]): boolean {
   try {
     if (list.length) localStorage.setItem(key, JSON.stringify(list.slice(0, key.includes(':task-quick:') ? KEEP_QUICK : KEEP)));
     else localStorage.removeItem(key);
+    return true;
   } catch {
-    /* 보관 실패(저장 공간 부족·사생활 보호 모드)는 입력 자체를 막지 않는다 */
+    return false; // 보관 실패(저장 공간 부족·사생활 보호 모드)는 입력 자체를 막지 않는다
   }
 }
 
@@ -77,9 +78,9 @@ export function readDrafts(space: string, kind: DraftKind, id?: Id, now = Date.n
   return parse(safeGet(keyOf(space, kind, id)), now);
 }
 
-/** 같은 번호가 있으면 바꾸고, 없으면 더한다. 다른 번호의 것은 건드리지 않는다 */
-export function putDraft(space: string, kind: DraftKind, id: Id | undefined, draft: Draft, now = Date.now()): void {
-  store(keyOf(space, kind, id), [draft, ...readDrafts(space, kind, id, now).filter((d) => d.uid !== draft.uid)]);
+/** 같은 번호가 있으면 바꾸고, 없으면 더한다. 다른 번호의 것은 건드리지 않는다. 이 기기에 남기지 못했으면 false */
+export function putDraft(space: string, kind: DraftKind, id: Id | undefined, draft: Draft, now = Date.now()): boolean {
+  return store(keyOf(space, kind, id), [draft, ...readDrafts(space, kind, id, now).filter((d) => d.uid !== draft.uid)]);
 }
 
 export function dropDraft(space: string, kind: DraftKind, id: Id | undefined, uid: Id, now = Date.now()): void {

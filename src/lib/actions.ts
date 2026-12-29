@@ -174,7 +174,8 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSav
     if (spawned) await tidyNext(id, spawned.id);
     return false;
   }
-  toast(spawned ? `완료했어요 · 다음 반복 ${formatShortDate(spawned.due_on!, todayKst())} 등록` : '완료했어요', {
+  // 이미 있던 다음 회차를 이은 것이면 그사이 마감일을 지웠을 수 있다
+  toast(spawned?.due_on ? `완료했어요 · 다음 반복 ${formatShortDate(spawned.due_on, todayKst())} 등록` : '완료했어요', {
     action: { label: '되돌리기', onClick: () => void reopenTask(id) },
   });
   return true;
@@ -189,7 +190,8 @@ async function tidyNext(taskId: Id, nextId: Id) {
   const run = async () => {
     const t = state().tasks.find((x) => x.id === taskId);
     const next = state().tasks.find((x) => x.id === nextId);
-    if (!next || next.version > 1 || (t?.status === 'done' && t.spawned_task_id === nextId)) return;
+    // 업무가 영구 삭제되어 확인할 수 없으면 다른 기기가 만든 회차일 수 있으므로 지우지 않는다
+    if (!t || !next || next.version > 1 || (t.status === 'done' && t.spawned_task_id === nextId)) return;
     await purgeRow('tasks', nextId, { silent: true });
   };
   if (await refreshData({ fresh: true })) await run();

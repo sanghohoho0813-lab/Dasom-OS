@@ -55,7 +55,7 @@ function Metric({
   testId: string;
 }) {
   return (
-    <Link href={href} className="press tap flex min-w-0 flex-1 flex-col rounded-2xl px-3 py-2.5 lg:px-4" data-testid={testId}>
+    <Link href={href} className="press tap flex min-w-0 flex-1 flex-col rounded-2xl px-2 py-2.5 sm:px-3 lg:px-4" data-testid={testId}>
       <span className="truncate text-[0.875rem] font-medium text-ink-3">{label}</span>
       <span className="tnum mt-0.5 text-[1.75rem] font-bold leading-tight tracking-[-0.02em] text-ink" data-testid={`${testId}-value`}>
         {value}
@@ -205,7 +205,7 @@ export default function HomePage() {
         </section>
       )}
 
-      <div className="grid gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] lg:gap-8">
+      <div className="grid grid-cols-1 gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] lg:gap-8">
         <div className="min-w-0 space-y-7 lg:space-y-9">
           <section aria-labelledby="prio-title" data-testid="priority-section">
             <SectionHeader

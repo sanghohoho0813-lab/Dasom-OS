@@ -374,6 +374,36 @@ describe('다른 기기가 다음 회차를 이미 지웠을 때(완료 → 되�
   });
 });
 
+describe('이미 있는 다음 회차에 이을 때', () => {
+  it('다음 회차의 마감일을 지웠어도 완료가 끝까지 처리된다', async () => {
+    const t = monthly();
+    await seed('tasks', t);
+    await completeTask(t.id);
+    const next = onServer('tasks').find((x) => x.id !== t.id)!;
+    await updateTask(next.id, { due_on: null, recurrence: null });
+    await reopenTask(t.id);
+    useToasts.setState({ items: [] });
+    expect(await completeTask(t.id)).toBe(true);
+    expect(useToasts.getState().items.map((i) => i.message)).toEqual(['완료했어요']);
+    expect(onServer('tasks').find((x) => x.id === t.id)).toMatchObject({ status: 'done', spawned_task_id: next.id });
+  });
+
+  it('업무가 다른 기기에서 영구 삭제됐으면, 그 기기가 만든 다음 회차를 지우지 않는다', async () => {
+    const t = monthly();
+    await seed('tasks', t);
+    const elsewhere = new FlakyServer();
+    elsewhere.rows.tasks.set(t.id, { ...(t as unknown as AnyRow), version: 1 });
+    await completeTask(t.id);
+    const next = onServer('tasks').find((x) => x.id !== t.id)!;
+    server = elsewhere;
+    await initData(server); // 옛 화면: 아직 완료 전으로 보인다
+    server.rows.tasks.set(next.id, { ...(next as unknown as AnyRow), version: 1 });
+    server.rows.tasks.delete(t.id);
+    expect(await completeTask(t.id)).toBe(false);
+    expect(onServer('tasks').map((x) => x.id)).toEqual([next.id]);
+  });
+});
+
 describe('빠른 추가 모아서 다시 저장', () => {
   const put = (id: string, title: string, ago: number) =>
     putDraft('live', 'task-quick', undefined, { uid: id, at: new Date(Date.now() - ago).toISOString(), patch: { title, scope: 'personal', business_id: null } });
@@ -426,11 +456,21 @@ describe('빠른 추가 모아서 다시 저장', () => {
     put(id, '보내는 중', 1000);
     let open!: () => void;
     server.insertGate = new Promise((r) => (open = r));
-    const sending = sendQuickAdd('live', { id, title: '보내는 중' });
+    const sending = sendQuickAdd('live', readDrafts('live', 'task-quick')[0]);
     expect(unsavedQuickAdds('live')).toEqual([]);
     expect(readDrafts('live', 'task-quick')).toHaveLength(1); // 끝날 때까지는 남겨 둔다
     open();
     await sending;
+    expect(readDrafts('live', 'task-quick')).toEqual([]);
+  });
+
+  it('다시 저장하는 사이 목록에서 열어 고치던 것은, 실패해도 고친 것까지 새 업무의 보관본에 모은다', async () => {
+    const id = newId();
+    put(id, '고치던 일', 1000);
+    putDraft('live', 'tasks', id, { uid: 'edit', at: new Date().toISOString(), patch: { memo: '더 적은 메모' } });
+    server.failInsert = 1;
+    expect(await sendQuickAdd('live', readDrafts('live', 'task-quick')[0])).toBeNull();
+    expect(readDrafts('live', 'tasks')).toMatchObject([{ uid: id, patch: { title: '고치던 일', memo: '더 적은 메모' } }]);
     expect(readDrafts('live', 'task-quick')).toEqual([]);
   });
 });

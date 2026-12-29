@@ -103,7 +103,7 @@ function CalendarInner() {
     .sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done') || (a.due_time ?? '99').localeCompare(b.due_time ?? '99'));
 
   const title = weekMode
-    ? `${formatKDate(rangeStart).replace(/ \(.\)$/, '')} ~ ${formatKDate(rangeEnd).replace(/ \(.\)$/, '')}`
+    ? `${monthDay(rangeStart)} ~ ${monthDay(rangeEnd)}`
     : `${y}년 ${m}월`;
   const shift = (dir: -1 | 1) => (weekMode ? go(addDays(selected, dir * 7)) : go(addMonths(toISODate(y, m, 1), dir)));
 
@@ -124,10 +124,10 @@ function CalendarInner() {
         <OwnerFilterBar value={owner} onChange={setOwner} businesses={filterBiz} />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
         <Card className="p-3 sm:p-4" data-testid={weekMode ? 'week-strip' : 'month-grid'}>
           <div className="mb-2 flex items-center gap-1">
-            <h2 className="tnum min-w-0 flex-1 truncate px-2 text-[1.125rem] font-bold text-ink" data-testid="calendar-title" aria-live="polite">
+            <h2 className="tnum min-w-0 flex-1 pl-2 text-[1.125rem] font-bold leading-tight text-ink" data-testid="calendar-title" aria-live="polite">
               {title}
             </h2>
             <Button size="sm" variant="ghost" onClick={() => go(today)} disabled={selected === today} data-testid="calendar-today">
@@ -267,6 +267,9 @@ function CalendarInner() {
     </div>
   );
 }
+
+/** 12.28 — 휴대폰에서도 주간 제목이 잘리지 않게 짧게 */
+const monthDay = (d: string) => `${Number(d.slice(5, 7))}.${Number(d.slice(8))}`;
 
 export default function CalendarPage() {
   return (

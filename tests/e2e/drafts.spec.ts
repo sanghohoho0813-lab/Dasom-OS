@@ -454,6 +454,15 @@ test('연락처: 다른 창에서 바꾼 전화번호를 되돌리지 않고, �
   await resumeToast(page).getByTestId('toast-action').click();
   await expect(field(page, '역할')).toHaveValue('쓰다 만 역할');
   await expect(field(page, '역할')).toBeInViewport();
+  // 닫고 다른 화면에 갔다가 돌아온 뒤에 눌러도 되살아난다
+  await box(page).getByRole('button', { name: '닫기' }).click();
+  await page.locator('a[href="/tasks"]:visible').first().click();
+  await expect(page).toHaveURL(/\/tasks/);
+  await page.goBack();
+  await expect(box(page)).toBeVisible();
+  await expect(field(page, '역할')).toHaveCount(0);
+  await resumeToast(page).getByTestId('toast-action').click();
+  await expect(field(page, '역할')).toHaveValue('쓰다 만 역할');
   await save(page);
   await expect(field(page, '이름')).toHaveCount(0);
 
@@ -461,4 +470,20 @@ test('연락처: 다른 창에서 바꾼 전화번호를 되돌리지 않고, �
   await pick(page, '시험 담당 갑');
   await pick(page, '시험 담당 을');
   await expect(resumeToast(page)).toHaveCount(0);
+});
+
+test('빠른 추가: 이 기기의 저장 공간이 가득 차 저장도 보관도 못 하면, 적은 글이 입력칸에 남음', async ({ page }) => {
+  await enterDemo(page, '/', { experience: 'basic' });
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (k: string, v: string) {
+      if (k.startsWith('dasom:d')) throw new DOMException('full', 'QuotaExceededError');
+      set.call(this, k, v);
+    };
+  });
+  const input = page.getByTestId('quick-add-input');
+  await input.fill('사라지면 안 되는 할 일');
+  await input.press('Enter');
+  await expect(page.getByTestId('toast').filter({ hasText: '적은 글은 입력칸에 있어요' })).toBeVisible();
+  await expect(input).toHaveValue('사라지면 안 되는 할 일');
 });

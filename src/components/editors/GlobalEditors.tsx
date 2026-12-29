@@ -5,6 +5,7 @@ import { dropDraft, interruptedDraft, isAlreadySaved, pruneDrafts, putDraft, typ
 import { getRenderContext } from '@/lib/hooks';
 import { addDays, nowTimeKst, todayKst } from '@/lib/dates';
 import { announceUnsaved } from '@/lib/quickAdds';
+import { openDraft, showResumeToast } from '@/lib/resume';
 import { draftSpace, useData } from '@/lib/store';
 import { toast } from '@/lib/toast';
 import { ui, useUI } from '@/lib/ui';
@@ -13,7 +14,6 @@ import { BusinessEditor } from './BusinessEditor';
 import { EventEditor } from './EventEditor';
 import { NoteEditor } from './NoteEditor';
 import { TaskEditor } from './TaskEditor';
-import { openDraft, showResumeToast } from './useDraft';
 
 const FIRED_KEY = 'dasom:reminders-fired';
 

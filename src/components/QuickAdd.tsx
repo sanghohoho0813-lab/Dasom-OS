@@ -2,16 +2,15 @@
 import { useMemo, useRef, useState } from 'react';
 import { ArrowUp, ChevronDown, Plus } from 'lucide-react';
 import { alive, changedFields, sortBusinesses } from '@/lib/domain';
-import { dropDraft, putDraft, type Draft } from '@/lib/drafts';
+import { putDraft, type Draft } from '@/lib/drafts';
 import { newId } from '@/lib/factory';
 import { announceUnsaved, sendQuickAdd, unsavedQuickAdds } from '@/lib/quickAdds';
 import { draftSpace, useData } from '@/lib/store';
 import { toast } from '@/lib/toast';
 import { ui, useUI } from '@/lib/ui';
-import type { Id, Task } from '@/lib/types';
+import type { Task } from '@/lib/types';
 import { BIZ_COLORS } from './biz/visual';
 import type { Owner } from './editors/controls';
-import { carryOverEdits } from './editors/useDraft';
 import { filterToOwner, OwnerSheet, ownerToFilter } from './OwnerFilter';
 import { cx } from './ui/primitives';
 
@@ -26,18 +25,18 @@ import { cx } from './ui/primitives';
  */
 export function QuickAdd({
   preset,
-  placeholder,
   testId = 'quick-add',
   variant = 'card',
   ownerSelectable = false,
 }: {
   preset?: Partial<Task>;
-  placeholder?: string;
   testId?: string;
   variant?: 'card' | 'inline';
   ownerSelectable?: boolean;
 }) {
   const [title, setTitle] = useState('');
+  /** 휴대폰: 입력칸을 누르면 한 줄을 다 쓴다(버튼은 아래 줄). 누르려던 버튼이 움직이지 않게 다시 접지 않는다 */
+  const [wide, setWide] = useState(false);
   const [owner, setOwner] = useState<Owner>({ business_id: null, scope: 'personal' });
   const [sheet, setSheet] = useState(false);
   const all = useData((s) => s.businesses);
@@ -60,10 +59,10 @@ export function QuickAdd({
     const id = (space && unsavedQuickAdds(space).find(same)?.uid) || newId();
     // 저장이 끝날 때까지 임시로 남긴다. 그사이 앱이 닫히거나 로그인이 풀려도 다시 보낼 수 있다(D60)
     const draft: Draft = { uid: id, at: new Date().toISOString(), patch: input };
-    if (space) putDraft(space, 'task-quick', undefined, draft);
+    const kept = !!space && putDraft(space, 'task-quick', undefined, draft);
     setTitle('');
     ref.current?.focus();
-    const saved = await sendQuickAdd(space, { ...input, id });
+    const saved = await sendQuickAdd(space, draft);
     if (saved) {
       toast(`업무를 등록했어요 · ${labelOf(saved)}`, {
         action: {
@@ -76,15 +75,14 @@ export function QuickAdd({
       });
       return;
     }
-    if (!space) return;
-    // 그사이 목록에서 열어 고치고 있었으면 새 업무 시트로, 아니면 모아서 `다시 저장`으로 알린다
-    if (carryOverEdits(space, 'tasks', draft)) {
-      dropDraft(space, 'task-quick', undefined, id);
-      if (useUI.getState().task.open) toast('저장하지 못했어요. 고친 내용까지 이 시트에 남아 있어요.', { tone: 'error' });
-    } else announceUnsaved(space);
+    if (kept) return announceUnsaved(space);
+    // 이 기기에도 남기지 못했다(저장 공간 부족 등): 입력칸에라도 돌려준다
+    setTitle((cur) => cur || t);
+    toast('저장하지 못했어요. 적은 글은 입력칸에 있어요.', { tone: 'error' });
   };
 
   const has = !!title.trim();
+  const under = wide && 'max-sm:ml-7';
   return (
     <form
       onSubmit={(e) => {
@@ -93,6 +91,7 @@ export function QuickAdd({
       }}
       className={cx(
         'flex items-center gap-2',
+        wide && 'max-sm:flex-wrap max-sm:gap-y-0',
         variant === 'card'
           ? 'rounded-[20px] bg-surface py-1.5 pl-4 pr-1.5 shadow-1 ring-1 ring-transparent focus-within:ring-2 focus-within:ring-primary'
           : 'border-t border-line py-1.5 pl-4 pr-2 focus-within:bg-surface-2/50 sm:pl-5',
@@ -110,12 +109,12 @@ export function QuickAdd({
         ref={ref}
         value={title}
         onChange={(e) => setTitle(e.target.value)}
-        // 구분 버튼이 있으면 입력칸이 좁아지므로 짧은 안내(360px에서 잘리지 않게)
-        placeholder={placeholder ?? (ownerSelectable ? '할 일 추가' : '할 일을 적고 Enter')}
+        onFocus={() => setWide(true)}
+        placeholder="할 일 추가"
         maxLength={200}
         enterKeyHint="done"
         autoComplete="off"
-        className="min-h-11 min-w-0 flex-1 bg-transparent pl-1 text-[1rem] text-ink outline-none"
+        className={cx('min-h-11 min-w-0 flex-1 bg-transparent pl-1 text-[1rem] text-ink outline-none', wide && 'max-sm:basis-[calc(100%-2.5rem)]')}
         data-testid={`${testId}-input`}
       />
       {ownerSelectable && (
@@ -124,7 +123,7 @@ export function QuickAdd({
           onClick={() => setSheet(true)}
           aria-haspopup="dialog"
           aria-label={`구분: ${ownerBiz ? ownerBiz.name : owner.scope === 'common' ? '공통' : '개인'} (바꾸기)`}
-          className="press inline-flex min-h-11 max-w-[6.5rem] shrink-0 items-center gap-1 rounded-xl px-2 text-[0.875rem] font-semibold text-ink-2 hover:bg-surface-2"
+          className={cx('press inline-flex min-h-11 max-w-[6.5rem] shrink-0 items-center gap-1 rounded-xl px-2 text-[0.875rem] font-semibold text-ink-2 hover:bg-surface-2', wide && 'max-sm:max-w-[11rem]', under)}
           data-testid={`${testId}-owner`}
         >
           <span
@@ -142,7 +141,7 @@ export function QuickAdd({
           ui.newTask({ ...preset, ...ownerFields, title: title.trim() || undefined } as Partial<Task>);
           setTitle('');
         }}
-        className="press min-h-11 shrink-0 rounded-xl px-2.5 text-[0.875rem] font-semibold text-ink-3 hover:bg-surface-2 hover:text-ink-2"
+        className={cx('press min-h-11 shrink-0 rounded-xl px-2.5 text-[0.875rem] font-semibold text-ink-3 hover:bg-surface-2 hover:text-ink-2', !ownerSelectable && under, !wide && 'max-sm:hidden')}
       >
         자세히
       </button>
@@ -152,6 +151,7 @@ export function QuickAdd({
         disabled={!has}
         className={cx(
           'press grid h-11 w-11 shrink-0 place-items-center rounded-full transition-colors',
+          wide && 'max-sm:ml-auto',
           has ? 'bg-primary text-primary-fg' : 'bg-surface-2 text-ink-3',
         )}
         data-testid={`${testId}-submit`}

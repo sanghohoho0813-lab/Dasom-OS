@@ -5,6 +5,7 @@ import {
   dueInfo,
   endOfWeek,
   formatClock,
+  formatShortDate,
   monthMatrix,
   nextOccurrence,
   occurrencesBetween,
@@ -40,6 +41,15 @@ describe('주·달력 계산 (월요일 시작)', () => {
     expect(diffDays('2026-12-30', '2027-01-02')).toBe(3);
     expect(addDays('2028-02-28', 1)).toBe('2028-02-29');
   });
+  it('가까운 날은 해가 바뀌어도 요일로, 멀리 떨어진 다른 해는 연도로', () => {
+    expect(formatShortDate('2026-12-31', '2026-12-30')).toBe('12.31 (목)');
+    expect(formatShortDate('2027-01-01', '2026-12-30')).toBe('1.1 (금)');
+    expect(formatShortDate('2026-12-28', '2027-01-04')).toBe('12.28 (월)');
+    expect(formatShortDate('2027-03-30', '2026-12-30')).toBe('3.30 (화)');
+    expect(formatShortDate('2027-03-31', '2026-12-30')).toBe('2027.03.31');
+    expect(formatShortDate('2025-12-30', '2026-12-30')).toBe('2025.12.30');
+  });
+
   it('dueInfo 표기', () => {
     expect(dueInfo('2026-12-09', '2026-12-10')).toEqual({ label: '어제 마감', tone: 'overdue' });
     expect(dueInfo('2026-12-05', '2026-12-10').label).toBe('5일 지남');

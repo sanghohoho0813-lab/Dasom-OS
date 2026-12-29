@@ -8,7 +8,7 @@ import { useData } from '@/lib/store';
 import { ui, useUI } from '@/lib/ui';
 import type { CalEvent } from '@/lib/types';
 import { Overlay } from '../ui/Overlay';
-import { Button, Switch, TextArea, TextInput } from '../ui/primitives';
+import { Button, Switch, TextArea, TextInput, TitleInput } from '../ui/primitives';
 import {
   ChoiceRow,
   DateQuick,
@@ -98,16 +98,14 @@ function EventForm({ ev, preset, resume, onDone }: { ev?: CalEvent; preset?: Par
         <label htmlFor="event-title" className="sr-only">
           일정 제목
         </label>
-        <TextInput
+        <TitleInput
           id="event-title"
           data-autofocus
           value={d.title}
-          onChange={(e) => set('title', e.target.value)}
+          onValue={(v) => set('title', v)}
           placeholder="어떤 일정인가요?"
           maxLength={200}
-          autoComplete="off"
-          enterKeyHint="done"
-          className="min-h-14 text-[1.0625rem] font-semibold"
+          className="text-[1.125rem]"
           data-testid="event-title"
         />
       </div>
