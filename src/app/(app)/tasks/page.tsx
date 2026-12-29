@@ -8,7 +8,7 @@ import { useSearchParams } from 'next/navigation';
 import { ClipboardCheck, ListOrdered, Search, X } from 'lucide-react';
 import { todayKst, formatKDate } from '@/lib/dates';
 import { STATUS_LABEL, TASK_GROUP_LABEL, alive, groupOpenTasks, matchesOwner, ownerPresetFor, readOwnerFilter, sortBusinesses, waitingInfo } from '@/lib/domain';
-import { useToday } from '@/lib/hooks';
+import { useRevealSelected, useToday } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
 import type { Task, TaskStatus } from '@/lib/types';
@@ -103,16 +103,30 @@ function TasksInner() {
 
   const specialLabel = special === 'today' ? '오늘까지 할 일만' : special === 'overdue' ? '마감 지난 업무만' : null;
 
+  /** 지금 고른 상태에는 없지만 다른 상태에 검색 결과가 있으면 그리로 안내한다 */
+  const found: { status: StatusFilter; label: string } | null = !q.trim()
+    ? null
+    : status !== 'open' && counts.open
+      ? { status: 'open', label: '진행할' }
+      : status !== 'done' && counts.done
+        ? { status: 'done', label: '완료한' }
+        : null;
+  const chips = useRevealSelected<HTMLDivElement>('[aria-pressed=true]', status);
+
   let body: React.ReactNode;
   if (visible.length === 0) {
     body = (
       <Card className="px-4">
         <EmptyState
           icon={ClipboardCheck}
-          title={q ? `'${q}' 검색 결과가 없어요` : status === 'done' ? '완료한 업무가 아직 없어요' : status === 'waiting' ? '회신을 기다리는 업무가 없어요' : '할 업무가 없어요'}
-          description={q ? '다른 단어로 찾아보세요.' : status === 'done' ? undefined : '제목만 적어도 바로 저장돼요.'}
+          title={found ? `여기에는 없고, ${found.label} 업무에 ${counts[found.status]}건 있어요` : q ? `'${q}' 검색 결과가 없어요` : status === 'done' ? '완료한 업무가 아직 없어요' : status === 'waiting' ? '회신을 기다리는 업무가 없어요' : '할 업무가 없어요'}
+          description={found ? `'${q}' 검색` : q ? '다른 단어로 찾아보세요.' : status === 'done' ? undefined : '제목만 적어도 바로 저장돼요.'}
           action={
-            !q && status !== 'done' ? (
+            found ? (
+              <Button variant="soft" onClick={() => setParam({ status: found.status === 'open' ? null : found.status, filter: null })} data-testid="search-elsewhere">
+                {found.label} 업무 보기
+              </Button>
+            ) : !q && status !== 'done' ? (
               <Button variant="soft" onClick={() => ui.newTask(presetForNew)}>
                 업무 등록
               </Button>
@@ -224,7 +238,7 @@ function TasksInner() {
           />
         </div>
 
-        <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="group" aria-label="상태" data-testid="status-chips">
+        <div ref={chips} className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0" role="group" aria-label="상태" data-testid="status-chips">
           {STATUS_TABS.map((t) => (
             <Chip
               key={t.value}

@@ -85,6 +85,10 @@ describe('반복 규칙', () => {
     const occ = occurrencesBetween({ freq: 'weekly', interval: 1 }, '2026-12-03', '2026-11-01', '2026-12-31');
     expect(occ).toEqual(['2026-12-03', '2026-12-10', '2026-12-17', '2026-12-24', '2026-12-31']);
     expect(occurrencesBetween(null, '2026-12-03', '2026-12-01', '2026-12-31')).toEqual(['2026-12-03']);
+    // 토요일에 만든 평일 반복은 월요일부터, 평일에 만들면 그날부터
+    const weekdays = { freq: 'weekly' as const, interval: 1, weekdays: [1, 2, 3, 4, 5] };
+    expect(occurrencesBetween(weekdays, '2026-12-05', '2026-12-05', '2026-12-08')).toEqual(['2026-12-07', '2026-12-08']);
+    expect(occurrencesBetween(weekdays, '2026-12-04', '2026-12-04', '2026-12-07')).toEqual(['2026-12-04', '2026-12-07']);
   });
   it('마감일을 옮기면 기준 일자도 옮긴 날로, 짧은 달에 밀린 것은 원래 일자로 적는다', () => {
     const rule = { freq: 'monthly' as const, interval: 1, day: 25 };

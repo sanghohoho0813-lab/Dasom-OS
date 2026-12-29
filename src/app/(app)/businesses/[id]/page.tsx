@@ -21,7 +21,7 @@ import {
   Trash2,
   UserRound,
 } from 'lucide-react';
-import { addContact, addMilestone, saveLink, softDelete, updateContact, updateMilestone, type ContactFields } from '@/lib/actions';
+import { addContact, addMilestone, saveLink, softDelete, stepMilestone, updateContact, type ContactFields } from '@/lib/actions';
 import { addDays, formatShortDate } from '@/lib/dates';
 import {
   MILESTONE_STATUS_LABEL,
@@ -54,7 +54,6 @@ import { Button, Card, cx, EmptyState, IconButton, TextInput } from '@/component
 type Tab = 'overview' | 'tasks' | 'events' | 'notes';
 
 const KIND_LABEL: Record<Business['kind'], string> = { existing: '기존 사업체', new_corp: '신설법인', other: '기타' };
-const NEXT_STATUS: Record<MilestoneStatus, MilestoneStatus> = { todo: 'doing', doing: 'done', done: 'todo' };
 
 function SectionTitle({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
@@ -105,7 +104,7 @@ function Milestones({ biz, items }: { biz: Business; items: Milestone[] }) {
             <li key={m.id} className="flex items-center gap-3 py-2.5" data-testid="milestone">
               <button
                 type="button"
-                onClick={() => void updateMilestone(m.id, { status: NEXT_STATUS[m.status] })}
+                onClick={() => void stepMilestone(m)}
                 className={cx(
                   'press inline-flex min-h-11 w-[4.75rem] shrink-0 items-center justify-center gap-1 rounded-full text-[0.8125rem] font-bold',
                   m.status === 'done' ? 'bg-success-soft text-success' : m.status === 'doing' ? 'bg-active text-soft-fg' : 'bg-surface-3 text-ink-2',
@@ -340,10 +339,14 @@ function Contacts({ biz }: { biz: Business }) {
                   <UserRound size={18} aria-hidden="true" />
                 </span>
                 <span className="min-w-0">
-                  <span className="block truncate text-[1rem] font-semibold text-ink">
-                    {c.name}
-                    {c.role && <span className="ml-1.5 text-[0.875rem] font-medium text-ink-3">{c.role}</span>}
-                  </span>
+                  <span className="block truncate text-[1rem] font-semibold text-ink">{c.name}</span>
+                  {/* 번호는 눌러 걸지 않고 보고 적거나 불러 줄 때도 있어 글자로 보인다 */}
+                  {(c.role || c.phone) && (
+                    <span className="flex flex-wrap gap-x-2 text-[0.875rem] text-ink-2">
+                      {c.role && <span className="break-any">{c.role}</span>}
+                      {c.phone && <span className="tnum whitespace-nowrap">{c.phone}</span>}
+                    </span>
+                  )}
                   {c.memo && <span className="block truncate text-[0.8125rem] text-ink-3">{c.memo}</span>}
                 </span>
               </button>

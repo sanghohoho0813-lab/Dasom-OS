@@ -303,6 +303,14 @@ html[data-font='lg'] {
 @utility anim-dialog {
   animation: dialog-in var(--dur-overlay) var(--ease-out) both;
 }
+/* 시트가 열려 있으면 안내를 위쪽 빈 곳에 가장 최근 하나만 둔다(아래에 두면 입력칸·저장 버튼을 가린다). 유틸리티보다 우선하도록 레이어 밖에 둔다 */
+body:has([data-variant='sheet']) .toasts {
+  bottom: auto;
+  top: max(8px, env(safe-area-inset-top));
+}
+body:has([data-variant='sheet']) .toasts > :not(:last-child) {
+  display: none;
+}
 @utility anim-toast {
   animation: toast-in 180ms var(--ease-out) both;
 }

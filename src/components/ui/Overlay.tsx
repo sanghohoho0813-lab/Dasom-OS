@@ -171,6 +171,8 @@ export function Overlay({
           ? (panel.querySelector<HTMLElement>('[data-autofocus]') ?? panel.querySelector<HTMLElement>(FOCUSABLE))
           : panel;
       (target ?? panel).focus({ preventScroll: true });
+      // 여러 줄 칸은 코드로 포커스하면 커서가 맨 앞에 놓인다. 쓰던 글 뒤에 이어 쓰게 끝으로 옮긴다
+      if (target instanceof HTMLTextAreaElement) target.setSelectionRange(target.value.length, target.value.length);
     }, 30);
     const onKey = (e: KeyboardEvent) => {
       if (stack[stack.length - 1] !== id) return;

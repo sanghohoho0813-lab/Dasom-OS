@@ -224,7 +224,7 @@ export default function SettingsPage() {
           className="flex gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            void setDisplayName(name).then((ok) => ok && setName(null));
+            void setDisplayName(name).then((ok) => ok && setName((v) => (v === name ? null : v)));
           }}
         >
           <div className="min-w-0 flex-1">

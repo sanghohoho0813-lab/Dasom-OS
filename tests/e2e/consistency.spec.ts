@@ -183,3 +183,41 @@ test('CSV의 시각은 한국 시간, 업무를 지운 메모에는 전환 표�
   await expect(note).toBeVisible();
   await expect(note).not.toContainText('업무로 전환됨');
 });
+
+test('시트를 열고 바로 이어 쓰면 있던 글 뒤에 붙음(새 업무·기존 업무·긴 메모)', async ({ page }) => {
+  await seed(page, '/', { tasks: [task({ title: '견적 확인' })] });
+  await page.getByTestId('quick-add-input').first().fill('도면 요청');
+  await page.getByTestId('quick-add').first().getByRole('button', { name: /자세히/ }).click();
+  const title = page.getByTestId('task-title');
+  await expect(title).toBeFocused();
+  await page.keyboard.type(' 보내기');
+  await expect(title).toHaveValue('도면 요청 보내기');
+  await page.keyboard.press('Escape');
+
+  await page.goto('/tasks');
+  await row(page, '견적 확인').getByTestId('task-open').click();
+  await expect(title).toBeFocused();
+  await page.keyboard.type(' 전화');
+  await expect(title).toHaveValue('견적 확인 전화');
+  await page.keyboard.press('Escape');
+
+  await page.goto('/notes');
+  await page.getByTestId('note-row').first().click();
+  const body = page.getByTestId('note-body');
+  const before = await body.inputValue();
+  await expect(body).toBeFocused();
+  await page.keyboard.type(' 끝');
+  await expect(body).toHaveValue(`${before} 끝`);
+});
+
+test('반복 업무의 마감일을 지우면 화면에 적힌 날도 오늘 기준, 저장·다음 회차와 같음', async ({ page }) => {
+  await seed(page, '/tasks', { tasks: [task({ title: '월세 이체', due_on: '2027-01-31', recurrence: { freq: 'monthly', interval: 1, day: 31 } })] });
+  await row(page, '월세 이체').getByTestId('task-open').click();
+  const sheet = page.getByTestId('task-editor');
+  await expect(sheet).toContainText('매월 31일');
+  await sheet.getByTestId('task-due').getByRole('button', { name: '지우기' }).click();
+  await expect(sheet).toContainText('매월 29일');
+  await page.getByTestId('task-save').click();
+  await expect(sheet).toBeHidden();
+  expect((await stored(page, 'tasks'))[0]).toMatchObject({ due_on: '2026-12-29', recurrence: { day: 29 } });
+});

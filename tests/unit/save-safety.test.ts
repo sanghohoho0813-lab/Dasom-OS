@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.stubGlobal('window', { setTimeout: () => 0, location: { assign: () => undefined } });
 vi.stubGlobal('BroadcastChannel', undefined);
 
-import { addBusiness, addTask, completeTask, convertNoteToTask, moveBusiness, registerPresetBusinesses, reopenTask, setDisplayName, updateTask } from '@/lib/actions';
+import { addBusiness, addTask, completeTask, convertNoteToTask, moveBusiness, registerPresetBusinesses, reopenTask, setDisplayName, toggleTaskDone, updateTask } from '@/lib/actions';
 import { putDraft, readDrafts } from '@/lib/drafts';
 import { createRetryId, deriveId, makeBusiness, makeNote, makeTask, newId } from '@/lib/factory';
 import { createSentLog, strip } from '@/lib/repo/compare';
@@ -661,6 +661,23 @@ describe('되돌리기와 반복 기준(D66)', () => {
     expect(await completeTask(waiting.id)).toBe(true);
     await undo();
     expect(onServer('tasks')[0]).toMatchObject({ status: 'waiting', waiting_since: since, completed_at: null });
+  });
+  it('나중에 완료를 풀면 회신 대기였던 업무만 회신 대기로, 할 일로 고르면 기다린 때를 지운다', async () => {
+    const since = '2026-12-01T01:00:00.000Z';
+    const waiting = makeTask({ title: '회신', status: 'waiting', waiting_since: since });
+    const plain = makeTask({ title: '그냥', status: 'doing' });
+    await seed('tasks', waiting);
+    await seed('tasks', plain);
+    const get = (id: string) => useData.getState().tasks.find((x) => x.id === id)!;
+    for (const id of [waiting.id, plain.id]) {
+      await completeTask(id);
+      await toggleTaskDone(get(id));
+    }
+    expect(get(waiting.id)).toMatchObject({ status: 'waiting', waiting_since: since, completed_at: null });
+    expect(get(plain.id)).toMatchObject({ status: 'todo', waiting_since: null });
+    await completeTask(waiting.id);
+    await updateTask(waiting.id, { status: 'todo' });
+    expect(get(waiting.id)).toMatchObject({ status: 'todo', waiting_since: null });
   });
   it('마감일을 옮기면 다음 회차도 옮긴 날로. 다른 칸만 고치면 기준 일자를 바꾸지 않는다', async () => {
     const t = makeTask({ title: '임대료', due_on: '2099-02-28', recurrence: { freq: 'monthly', interval: 1, day: 31 } });

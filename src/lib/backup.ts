@@ -222,7 +222,7 @@ function toTask(r: Raw, now: string, biz: Set<string>): Task | null {
     expected_reply_on: dateOrNull(r.expected_reply_on),
     next_check_on: dateOrNull(r.next_check_on),
     // 상태와 맞지 않는 시각은 앱 규칙대로 맞춘다(완료가 아니면 완료 시각 없음 등)
-    waiting_since: status === 'waiting' ? (tsOrNull(r.waiting_since) ?? b.updated_at) : null,
+    waiting_since: status === 'waiting' ? (tsOrNull(r.waiting_since) ?? b.updated_at) : status === 'done' ? tsOrNull(r.waiting_since) : null,
     completed_at: status === 'done' ? (tsOrNull(r.completed_at) ?? b.updated_at) : null,
     spawned_task_id: typeof r.spawned_task_id === 'string' ? r.spawned_task_id : null,
     source_note_id: typeof r.source_note_id === 'string' ? r.source_note_id : null,

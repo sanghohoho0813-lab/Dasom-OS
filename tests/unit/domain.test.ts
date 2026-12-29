@@ -79,6 +79,43 @@ describe('우선순위', () => {
   });
 });
 
+describe('먼저 할 일: 방금 끝낸 반복 업무의 다음 회차는 맨 뒤(D67)', () => {
+  const titles = (list: Parameters<typeof rankTasks>[0]) => rankTasks(list, TODAY).map((s) => s.task.title);
+  const plain = makeTask({ title: '날짜 없음' });
+  const rep = (title: string, due_on: string, freq: 'daily' | 'weekly' | 'monthly' | 'yearly', more: object = {}, t: object = {}) =>
+    makeTask({ title, due_on, recurrence: { freq, interval: 1, ...more }, ...t });
+  it('한 주기가 통째로 남은 매일·평일·매주·매월 업무는 중요 표시가 있어도 날짜 없는 업무 뒤', () => {
+    for (const t of [
+      rep('매일', '2026-12-11', 'daily'),
+      rep('평일', '2026-12-11', 'weekly', { weekdays: [1, 2, 3, 4, 5] }),
+      rep('매주', '2026-12-17', 'weekly'),
+      rep('매월', '2027-01-10', 'monthly', { day: 10 }, { priority: 'high' }),
+      rep('매년', '2027-12-10', 'yearly', { day: 10 }, { priority: 'high' }),
+    ]) expect(titles([t, plain])).toEqual(['날짜 없음', t.title]);
+  });
+  it('차례가 다가온 반복 업무와 이미 시작한 것, 오늘·지난 것은 앞', () => {
+    for (const t of [
+      rep('매주 6일 뒤', '2026-12-16', 'weekly'),
+      rep('매월 7일 뒤', '2026-12-17', 'monthly', { day: 17 }),
+      rep('매월 시작함', '2027-01-10', 'monthly', { day: 10 }, { status: 'doing' }),
+      rep('매일 오늘', TODAY, 'daily'),
+      rep('매일 어제', '2026-12-09', 'daily'),
+      rep('이틀마다 내일', '2026-12-11', 'daily', { interval: 2 }),
+    ]) expect(titles([plain, t])).toEqual([t.title, '날짜 없음']);
+  });
+  it('반복이 아닌 먼 마감은 점수가 같을 때만 날짜 없는 업무 뒤, 중요하면 앞', () => {
+    expect(titles([makeTask({ title: '다음 달', due_on: '2027-01-10' }), plain])).toEqual(['날짜 없음', '다음 달']);
+    expect(titles([plain, makeTask({ title: '중요한 다음 달', due_on: '2027-01-10', priority: 'high' })])).toEqual(['중요한 다음 달', '날짜 없음']);
+  });
+});
+
+describe('시각이 없는 일정은 하루 종일', () => {
+  it('하루 종일이 꺼진 채 시각이 없으면 하루 종일로 만든다', () => {
+    expect(makeEvent({ title: 'a', date: TODAY, all_day: false })).toMatchObject({ all_day: true, start_time: null });
+    expect(makeEvent({ title: 'a', date: TODAY, start_time: '09:00' })).toMatchObject({ all_day: false, start_time: '09:00' });
+  });
+});
+
 describe('반복 업무 다음 회차', () => {
   it('마감일 기준 다음 회차', () => {
     const t = makeTask({ title: 'r', due_on: '2026-12-10', recurrence: { freq: 'weekly', interval: 1 } });

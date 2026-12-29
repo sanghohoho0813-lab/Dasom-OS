@@ -136,6 +136,10 @@ export default function HomePage() {
 
   const displayName = name?.trim();
   const showOnboarding = mode === 'live' && alive(businesses).length === 0;
+  // 숫자를 눌렀을 때 빈 날이 아니라 남은 첫 일정이 있는 날이 열리게
+  const weekHref = `/calendar?view=week${d.week.length && d.week[0].date !== today ? `&date=${d.week[0].date}` : ''}`;
+  // 간편 보기에서는 오늘 일정만
+  const weekList = firstOfEach(simple ? d.week.filter((o) => o.date === today) : d.week).slice(0, 4);
   const top = d.ranked.slice(0, 3);
   const rest = d.ranked.length - top.length;
   // 간편 보기에서도 확인이 필요한 회신(실제 위험)은 숨기지 않는다
@@ -174,7 +178,7 @@ export default function HomePage() {
             sub={d.checks.length ? `확인 필요 ${d.checks.length}` : undefined}
             testId="stat-waiting"
           />
-          <Metric href="/calendar?view=week" label="이번 주 일정" value={d.week.length} testId="stat-week" />
+          <Metric href={weekHref} label="이번 주 일정" value={d.week.length} testId="stat-week" />
         </nav>
         )}
       </header>
@@ -291,9 +295,9 @@ export default function HomePage() {
             </section>
           )}
 
-          {!simple && (
-            <section aria-labelledby="week-title" data-testid="week-section">
-              <SectionHeader id="week-title" title="이번 주 일정" href="/calendar?view=week" />
+          {(!simple || weekList.length > 0) && (
+            <section aria-labelledby="week-title" data-testid={simple ? 'today-events' : 'week-section'}>
+              <SectionHeader id="week-title" title={simple ? '오늘 일정' : '이번 주 일정'} href={weekHref} />
               {d.week.length === 0 ? (
                 <div className="flex items-center justify-between gap-3 px-1" data-testid="week-empty">
                   <p className="text-[1rem] text-ink-3">이번 주 남은 일정이 없어요</p>
@@ -304,7 +308,7 @@ export default function HomePage() {
               ) : (
                 <Card className="overflow-hidden">
                   <RowList>
-                    {firstOfEach(d.week).slice(0, 4).map((o) => (
+                    {weekList.map((o) => (
                       <li key={`${o.event.id}:${o.date}`}>
                         <EventRow ev={o.event} date={o.date} showDate />
                       </li>

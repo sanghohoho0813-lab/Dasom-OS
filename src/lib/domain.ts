@@ -11,7 +11,7 @@ import {
   occurrencesBetween,
   todayKst,
 } from './dates';
-import type { Business, CalEvent, Id, ISODate, Milestone, PersonalScope, Task, TaskStatus } from './types';
+import type { Business, CalEvent, Id, ISODate, Milestone, PersonalScope, Recurrence, Task, TaskStatus } from './types';
 
 export const WAITING_ALERT_DAYS = 7; // 회신 대기가 이 일수 이상이면 확인 필요
 export const STALE_TASK_DAYS = 14; // 마감 없이 이 일수 이상 변화 없으면 점검 대상
@@ -118,13 +118,34 @@ export function scoreTask(t: Task, today: ISODate): ScoredTask | null {
   return { task: t, score, reasons };
 }
 
+/** 반복 업무가 '이번 회차는 끝났고 다음 차례를 기다리는' 것으로 보는 남은 날수. 한 주기가 통째로 남았거나 7일보다 멀 때 */
+function restDays(r: Recurrence): number {
+  if (r.freq === 'daily') return Math.min(8, r.interval);
+  if (r.freq === 'weekly') return (r.weekdays?.length ?? 1) > 1 ? 1 : 7;
+  return 8;
+}
+
+/**
+ * 지금 손댈 차례인지: 0 = 그렇다, 1 = 마감이 7일보다 먼 업무(점수가 같으면 날짜 없는 업무 다음), 2 = 방금 끝낸 반복 업무의 다음 회차(맨 뒤).
+ * 이 구분이 없으면 이번 달 것을 끝내자마자 같은 제목의 다음 달 것이 맨 앞에 와서, 완료가 안 된 것처럼 보인다(D67).
+ */
+function turnOf(t: Task, today: ISODate): 0 | 1 | 2 {
+  if (!t.due_on) return 0;
+  const left = diffDays(today, t.due_on);
+  if (t.recurrence && t.status === 'todo' && left >= restDays(t.recurrence)) return 2;
+  return left > 7 ? 1 : 0;
+}
+
 export function rankTasks(tasks: Task[], today: ISODate): ScoredTask[] {
+  const far = (s: ScoredTask) => turnOf(s.task, today);
   return tasks
     .map((t) => scoreTask(t, today))
     .filter((s): s is ScoredTask => !!s)
     .sort(
       (a, b) =>
+        Number(far(a) === 2) - Number(far(b) === 2) ||
         b.score - a.score ||
+        far(a) - far(b) ||
         (a.task.due_on ?? '9999').localeCompare(b.task.due_on ?? '9999') ||
         a.task.created_at.localeCompare(b.task.created_at),
     );

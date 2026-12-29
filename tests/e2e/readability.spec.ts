@@ -96,3 +96,13 @@ test('좁은 화면의 확인 항목 이름칸도 넓게 보임', async ({ page 
   expect((await page.locator('#ms-title').boundingBox())!.width).toBeGreaterThan(page.viewportSize()!.width * 0.7);
   await noHorizontalOverflow(page);
 });
+
+test('일정: 주간 보기 버튼이 + 버튼에 가려지지 않음(어느 높이에서도)', async ({ page }, info) => {
+  test.skip(!isMobileProject(info), '모바일 전용');
+  await enterDemo(page, '/calendar');
+  const week = (await page.getByRole('button', { name: '주간 보기' }).boundingBox())!;
+  const fab = (await page.getByTestId('fab-event').boundingBox())!;
+  expect(week.x + week.width).toBeLessThan(fab.x);
+  await page.getByRole('button', { name: '주간 보기' }).click();
+  await expect(page.getByRole('button', { name: '월간 보기' })).toBeVisible();
+});

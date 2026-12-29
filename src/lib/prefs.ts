@@ -69,13 +69,13 @@ function readLocal(mode: AppMode): { synced: SyncedPrefs; device: DeviceView } {
   return { synced, device };
 }
 
-let serverSave: ((p: Partial<SyncedPrefs>) => void) | null = null;
+let serverSave: ((p: Partial<SyncedPrefs>) => Promise<boolean>) | null = null;
 /** 아직 서버로 보내지 않은, 이 기기에서 바꾼 항목 */
 let unsent: Partial<SyncedPrefs> = {};
 let saveTimer: number | null = null;
 
 /** LIVE: 프로필 저장 함수를 연결 (디바운스 후 서버 저장). 바꾼 항목만 넘긴다: 다른 기기가 바꾼 나머지를 되돌리지 않게 */
-export function bindServerSave(fn: ((p: Partial<SyncedPrefs>) => void) | null) {
+export function bindServerSave(fn: typeof serverSave) {
   serverSave = fn;
 }
 
@@ -131,7 +131,10 @@ export function setPref<K extends keyof SyncedPrefs>(key: K, value: SyncedPrefs[
     saveTimer = window.setTimeout(() => {
       const p = unsent;
       unsent = {};
-      serverSave?.(p);
+      // 저장하지 못한 항목은 다음에 바꿀 때 함께 다시 보낸다(그사이 새로 고른 값이 우선)
+      void serverSave?.(p).then((ok) => {
+        if (!ok) unsent = { ...p, ...unsent };
+      });
     }, 600);
   }
 }

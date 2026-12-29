@@ -25,6 +25,7 @@ import type {
   Contact,
   Id,
   Milestone,
+  MilestoneStatus,
   Note,
   RowByTable,
   TableName,
@@ -86,8 +87,9 @@ function statusPatch(t: Task, status: TaskStatus): Partial<Task> {
   const patch: Partial<Task> = { status };
   if (status === 'done') patch.completed_at = t.completed_at ?? nowIso();
   else patch.completed_at = null;
-  if (status === 'waiting' && t.status !== 'waiting') patch.waiting_since = nowIso();
-  if (status !== 'waiting' && t.status === 'waiting') patch.waiting_since = null;
+  // 완료해도 기다리기 시작한 때는 남긴다. 나중에 완료를 풀면 회신 대기로 되돌아가게(D67)
+  if (status === 'waiting' && t.status !== 'waiting') patch.waiting_since = t.waiting_since ?? nowIso();
+  if ((status === 'todo' || status === 'doing') && t.waiting_since) patch.waiting_since = null;
   return patch;
 }
 
@@ -180,7 +182,7 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSav
   }
   // 이미 있던 다음 회차를 이은 것이면 그사이 마감일을 지웠을 수 있다
   toast(spawned?.due_on ? `완료했어요 · 다음 반복 ${formatShortDate(spawned.due_on, todayKst())} 등록` : '완료했어요', {
-    action: { label: '되돌리기', onClick: () => void reopenTask(id, t.status, { waiting_since: t.waiting_since }) },
+    action: { label: '되돌리기', onClick: () => void reopenTask(id, t.status) },
   });
   return true;
 }
@@ -217,8 +219,12 @@ export async function reopenTask(id: Id, status: TaskStatus = 'todo', extra: Par
   return true;
 }
 
-export function toggleTaskDone(t: Task) {
-  return t.status === 'done' ? reopenTask(t.id) : completeTask(t.id);
+export async function toggleTaskDone(t: Task): Promise<boolean> {
+  if (t.status !== 'done') return completeTask(t.id);
+  const back: TaskStatus = t.waiting_since ? 'waiting' : 'todo';
+  const ok = await reopenTask(t.id, back);
+  if (ok) toast(back === 'waiting' ? '회신 대기로 되돌렸어요' : '할 일로 되돌렸어요');
+  return ok;
 }
 
 /* ───────────── 공통: 휴지통 ───────────── */
@@ -551,8 +557,18 @@ export async function updateMilestone(id: Id, patch: Partial<Milestone>): Promis
     if (!clean.title) return false;
   }
   if (clean.note !== undefined) clean.note = cleanText(clean.note ?? '', 2000) || null;
-  if (clean.status) clean.done_on = clean.status === 'done' ? todayKst() : null;
+  if (clean.status && clean.done_on === undefined) clean.done_on = clean.status === 'done' ? todayKst() : null;
   return patchRow('milestones', id, clean);
+}
+
+const NEXT_MILESTONE: Record<MilestoneStatus, MilestoneStatus> = { todo: 'doing', doing: 'done', done: 'todo' };
+/** 눌러서 다음 상태로. 완료를 풀면 완료한 날짜가 지워지므로 되돌리기를 둔다 */
+export async function stepMilestone(m: Milestone): Promise<void> {
+  const status = NEXT_MILESTONE[m.status];
+  if (!(await updateMilestone(m.id, { status })) || m.status !== 'done') return;
+  toast(`'${m.title}' 완료 표시를 풀었어요`, {
+    action: { label: '되돌리기', onClick: () => void updateMilestone(m.id, { status: 'done', done_on: m.done_on }) },
+  });
 }
 
 export type ContactFields = Pick<Contact, 'name' | 'role' | 'phone' | 'email' | 'memo'>;

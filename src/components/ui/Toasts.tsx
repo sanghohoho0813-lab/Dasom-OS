@@ -9,7 +9,7 @@ export function Toasts() {
   const items = useToasts((s) => s.items);
   return (
     <div
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(var(--bottom-nav-h)+var(--fab-lift)+16px+env(safe-area-inset-bottom))] z-[100] flex flex-col items-center gap-2 px-4 lg:bottom-8"
+      className="toasts pointer-events-none fixed inset-x-0 bottom-[calc(var(--bottom-nav-h)+var(--fab-lift)+16px+env(safe-area-inset-bottom))] z-[100] flex flex-col items-center gap-2 px-4 lg:bottom-8"
       aria-live="polite"
       role="status"
     >

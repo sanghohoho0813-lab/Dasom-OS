@@ -10,6 +10,9 @@ async function pickInSheet(page: Page, name: string | RegExp) {
   await page.getByTestId('owner-filter-more').click();
   await page.getByTestId('owner-sheet').getByTestId('owner-option').filter({ hasText: name }).first().click();
   await expect(page.getByTestId('owner-sheet')).toHaveCount(0);
+  // 느린 기기에서는 시트가 닫힌 뒤 필터가 적용된다(CPU 1/6에서 0.3초). 적용된 화면에서 이어 간다
+  await expect(page).toHaveURL(/[?&]biz=/);
+  await expect(page.locator('[data-testid=owner-filter-biz][aria-pressed=true]')).toHaveCount(1);
 }
 
 test('업무: 개인·공통은 사업체 없는 업무만, 사업체를 고르면 그 사업체만, 새로고침해도 유지', async ({ page }) => {

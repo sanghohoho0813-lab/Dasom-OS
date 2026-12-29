@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { todayKst } from './dates';
 import { createRetryId } from './factory';
 
@@ -171,4 +171,18 @@ export function useRenderContext() {
     getRenderContext,
     () => 'actual' as const,
   );
+}
+
+/** 옆으로 넘기는 칩 줄: 고른 칩이 화면 밖이나 끝에 걸려 있으면 보이게 옮긴다 */
+export function useRevealSelected<T extends HTMLElement>(selector: string, selected: unknown) {
+  const ref = useRef<T>(null);
+  useLayoutEffect(() => {
+    const box = ref.current;
+    const on = box?.querySelector<HTMLElement>(selector);
+    if (!box || !on) return;
+    const [b, c] = [box.getBoundingClientRect(), on.getBoundingClientRect()];
+    if (c.right > b.right) box.scrollLeft += c.right - b.right + 24; // 다음 칩이 조금 보이게
+    else if (c.left < b.left) box.scrollLeft -= b.left - c.left + 24;
+  }, [selector, selected]);
+  return ref;
 }

@@ -163,13 +163,16 @@ describe('백업 파일 읽기: 앱 입력 규칙으로 다시 검사', () => {
           { id: 't1', title: '완료', status: 'done', updated_at: at },
           { id: 't2', title: '할 일', status: 'todo', completed_at: at, waiting_since: at },
           { id: 't3', title: '대기', status: 'waiting', updated_at: at },
+          { id: 't4', title: '회신 받고 완료', status: 'done', updated_at: at, waiting_since: '2026-11-20T00:00:00.000Z' },
         ],
       }),
     );
-    const [t1, t2, t3] = b.tables.tasks;
+    const [t1, t2, t3, t4] = b.tables.tasks;
     expect(t1.completed_at).toBe(at);
     expect(t2).toMatchObject({ completed_at: null, waiting_since: null });
     expect(t3.waiting_since).toBe(at);
+    expect(t1.waiting_since).toBeNull();
+    expect(t4.waiting_since).toBe('2026-11-20T00:00:00.000Z'); // 완료를 풀면 회신 대기로 돌아가게 남긴다
   });
 
   it('없는 사업체를 가리키면: 하위 항목은 빼고, 업무·일정·메모는 개인으로', () => {

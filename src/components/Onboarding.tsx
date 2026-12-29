@@ -39,6 +39,10 @@ function OnboardingForm({ preset }: { preset: readonly PresetBusiness[] }) {
   const [name, setName] = useState(profileName ?? '');
   const [rows, setRows] = useState(() => preset.map((p) => ({ slot: p.slot, name: p.name, selected: true })));
   const [busy, setBusy] = useState(false);
+  /** 이름을 적고 아래 버튼을 바로 눌러도 저장한다(전에는 말없이 버려졌다) */
+  const saveName = async () => {
+    if (!profileName && name.trim()) await setDisplayName(name);
+  };
   const picked = rows.filter((r) => r.selected && r.name.trim()).length;
 
   return (
@@ -52,19 +56,16 @@ function OnboardingForm({ preset }: { preset: readonly PresetBusiness[] }) {
 
       {!profileName && (
         <form
-          className="mt-5 flex gap-2"
+          className="mt-5"
           onSubmit={(e) => {
             e.preventDefault();
-            if (name.trim()) void setDisplayName(name);
+            void saveName();
           }}
         >
           <label htmlFor="onb-name" className="sr-only">
             표시 이름
           </label>
           <TextInput id="onb-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="홈에 표시할 이름 (예: 다솜)" maxLength={30} />
-          <Button type="submit" variant="soft" disabled={!name.trim()} className="shrink-0">
-            저장
-          </Button>
         </form>
       )}
 
@@ -121,6 +122,7 @@ function OnboardingForm({ preset }: { preset: readonly PresetBusiness[] }) {
         onClick={async () => {
           if (busy) return;
           setBusy(true);
+          await saveName();
           await registerPresetBusinesses(preset, rows);
           setBusy(false);
         }}
@@ -129,7 +131,10 @@ function OnboardingForm({ preset }: { preset: readonly PresetBusiness[] }) {
       </Button>
       <button
         type="button"
-        onClick={() => ui.newBusiness()}
+        onClick={() => {
+          void saveName();
+          ui.newBusiness();
+        }}
         className="press mt-2 inline-flex min-h-11 w-full items-center justify-center gap-1 rounded-xl text-[0.9375rem] font-semibold text-ink-2 hover:bg-surface-2"
       >
         <Plus size={17} aria-hidden="true" />

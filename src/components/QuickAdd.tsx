@@ -1,5 +1,5 @@
 'use client';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUp, ChevronDown, Plus } from 'lucide-react';
 import { alive, changedFields, sortBusinesses } from '@/lib/domain';
 import { putDraft, type Draft } from '@/lib/drafts';
@@ -13,6 +13,9 @@ import { BIZ_COLORS } from './biz/visual';
 import type { Owner } from './editors/controls';
 import { filterToOwner, OwnerSheet, ownerToFilter } from './OwnerFilter';
 import { cx } from './ui/primitives';
+
+/** 등록하지 않고 화면을 옮긴 글: 돌아오면 같은 칸에 그대로 있게 앱이 열려 있는 동안만 기억한다 */
+const typed = new Map<string, { title: string; owner: Owner }>();
 
 /**
  * 한 줄 빠른 업무 추가 — 제목 입력 후 Enter (마감 등은 '자세히'에서)
@@ -34,10 +37,15 @@ export function QuickAdd({
   variant?: 'card' | 'inline';
   ownerSelectable?: boolean;
 }) {
-  const [title, setTitle] = useState('');
+  const place = `${draftSpace()}:${testId}:${preset?.business_id ?? ''}`;
+  const [title, setTitle] = useState(() => typed.get(place)?.title ?? '');
   /** 휴대폰: 입력칸을 누르면 한 줄을 다 쓴다(버튼은 아래 줄). 누르려던 버튼이 움직이지 않게 다시 접지 않는다 */
   const [wide, setWide] = useState(false);
-  const [owner, setOwner] = useState<Owner>({ business_id: null, scope: 'personal' });
+  const [owner, setOwner] = useState<Owner>(() => typed.get(place)?.owner ?? { business_id: null, scope: 'personal' });
+  useEffect(() => {
+    if (title.trim()) typed.set(place, { title, owner });
+    else typed.delete(place);
+  }, [place, title, owner]);
   const [sheet, setSheet] = useState(false);
   const all = useData((s) => s.businesses);
   const bizList = useMemo(() => sortBusinesses(alive(all).filter((b) => b.status !== 'inactive')), [all]);
@@ -124,7 +132,7 @@ export function QuickAdd({
           onClick={() => setSheet(true)}
           aria-haspopup="dialog"
           aria-label={`구분: ${ownerBiz ? ownerBiz.name : owner.scope === 'common' ? '공통' : '개인'} (바꾸기)`}
-          className={cx('press inline-flex min-h-11 max-w-[6.5rem] shrink-0 items-center gap-1 rounded-xl px-2 text-[0.875rem] font-semibold text-ink-2 hover:bg-surface-2', wide && 'max-sm:max-w-[11rem]', under)}
+          className={cx('press inline-flex min-h-11 max-w-[6.5rem] shrink-0 items-center gap-1 rounded-xl px-2 text-[0.875rem] font-semibold text-ink-2 hover:bg-surface-2', wide && 'max-sm:max-w-[7rem]', under)}
           data-testid={`${testId}-owner`}
         >
           <span

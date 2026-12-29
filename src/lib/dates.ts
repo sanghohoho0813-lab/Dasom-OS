@@ -278,9 +278,11 @@ export function occurrencesBetween(rule: Recurrence | null, anchor: ISODate, sta
     // 시작 직전으로 빠르게 이동
     cur = nextOccurrence(rule, addDays(start, -1), anchor);
   }
+  // 주말에 만든 '평일' 일정은 만든 날이 아니라 다음 평일부터
+  const fits = (d: ISODate) => rule.freq !== 'weekly' || !rule.weekdays?.length || rule.weekdays.includes(weekdayOf(d));
   let guard = 0;
   while (cur <= end && guard++ < 1000) {
-    if (cur >= start && cur >= anchor) out.push(cur);
+    if (cur >= start && cur >= anchor && fits(cur)) out.push(cur);
     cur = nextOccurrence(rule, cur, anchor);
   }
   return out;

@@ -8,7 +8,7 @@ import { useData } from '@/lib/store';
 import { ui, useUI } from '@/lib/ui';
 import type { CalEvent } from '@/lib/types';
 import { Overlay } from '../ui/Overlay';
-import { Button, Switch, TextArea, TextInput, TitleInput } from '../ui/primitives';
+import { Button, cx, Switch, TextArea, TextInput, TitleInput } from '../ui/primitives';
 import {
   ChoiceRow,
   DateQuick,
@@ -43,7 +43,7 @@ function EventForm({ ev, preset, resume, onDone }: { ev?: CalEvent; preset?: Par
   const [d, setD] = useState<Draft>(() => ({
     title: src?.title ?? '',
     date: src?.date ?? today,
-    all_day: src?.all_day ?? true,
+    all_day: (src?.all_day ?? true) || (!!ev && !ev.start_time), // 전에 시각 없이 저장된 일정은 목록에 보이는 대로 '하루 종일'
     start_time: src?.start_time ?? null,
     end_time: src?.end_time ?? null,
     location: src?.location ?? null,
@@ -74,11 +74,11 @@ function EventForm({ ev, preset, resume, onDone }: { ev?: CalEvent; preset?: Par
 
   /** 시각이 맞지 않으면 저장하지 않고 이유를 보인다(전에는 종료 시각이 말없이 지워지거나 거꾸로 저장됐다) */
   const timeError =
-    d.all_day || !d.end_time
+    d.all_day
       ? null
       : !d.start_time
-        ? '시작 시각도 골라 주세요.'
-        : d.end_time < d.start_time
+        ? d.end_time ? '시작 시각도 골라 주세요.' : '시작 시각을 골라 주세요. 시각이 없으면 하루 종일을 켜 두세요.'
+        : d.end_time && d.end_time < d.start_time
           ? '종료가 시작보다 빨라요. 자정을 넘기는 일정은 종료를 비워 주세요.'
           : null;
   const blocked = saving || !d.title.trim() || !!timeError;
@@ -133,7 +133,7 @@ function EventForm({ ev, preset, resume, onDone }: { ev?: CalEvent; preset?: Par
             <TimeInput label="시작" value={d.start_time} onChange={(v) => set('start_time', v)} testId="event-start" />
             <TimeInput label="종료 (선택)" value={d.end_time} onChange={(v) => set('end_time', v)} testId="event-end" />
             {timeError && (
-              <p role="alert" className="col-span-2 -mt-1 px-1 text-[0.875rem] font-medium text-danger" data-testid="event-time-error">
+              <p role="alert" className={cx('col-span-2 -mt-1 px-1 text-[0.875rem] font-medium', d.end_time ? 'text-danger' : 'text-ink-2')} data-testid="event-time-error">
                 {timeError}
               </p>
             )}

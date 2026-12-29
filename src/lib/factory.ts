@@ -88,7 +88,7 @@ export function makeTask(input: Partial<Task> & { title: string }): Task {
     requested_on: input.requested_on ?? null,
     expected_reply_on: input.expected_reply_on ?? null,
     next_check_on: input.next_check_on ?? null,
-    waiting_since: status === 'waiting' ? (input.waiting_since ?? nowIso()) : null,
+    waiting_since: status === 'waiting' ? (input.waiting_since ?? nowIso()) : status === 'done' ? (input.waiting_since ?? null) : null,
     completed_at: status === 'done' ? (input.completed_at ?? nowIso()) : null,
     spawned_task_id: null,
     source_note_id: input.source_note_id ?? null,
@@ -99,7 +99,7 @@ export function makeTask(input: Partial<Task> & { title: string }): Task {
 }
 
 export function makeEvent(input: Partial<CalEvent> & { title: string; date: string }): CalEvent {
-  const allDay = input.all_day ?? !input.start_time;
+  const allDay = !!input.all_day || !input.start_time; // 시각이 없으면 하루 종일
   return {
     ...base(),
     business_id: input.business_id ?? null,

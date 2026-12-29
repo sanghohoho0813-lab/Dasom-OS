@@ -50,9 +50,12 @@ test('처음 로그인: 예시 데이터 없이 사업체 5곳을 한 번에 등
   const names = page.getByTestId('onb-biz');
   await expect(names).toHaveCount(5);
   for (const [i, n] of LIVE.names.entries()) await expect(names.nth(i)).toHaveValue(n);
+  // 이름을 적고 따로 저장하지 않아도, 등록 버튼 한 번으로 함께 저장
+  await page.locator('#onb-name').fill('시험');
   await page.getByTestId('onb-register').click();
   await expect(page.getByTestId('onboarding')).toHaveCount(0);
   await expect(page.getByTestId('home-biz-row')).toHaveCount(5);
+  await expect(page.getByTestId('home-greeting')).toContainText('시험님');
   for (const [i, n] of LIVE.names.entries()) await expect(page.getByTestId('home-biz-row').nth(i)).toContainText(n);
   // 예시 업무·일정·메모를 넣지 않음
   for (const id of ['stat-today-value', 'stat-waiting-value', 'stat-week-value']) await expect(page.getByTestId(id)).toContainText('0');
@@ -317,4 +320,49 @@ test('화면 설정: 한 기기에서 하나를 바꿔도 다른 기기가 바�
   await expect(page.locator('main').getByTestId(`theme-${theme}`)).toHaveAttribute('aria-checked', 'true');
   await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
   await pc.ctx.close();
+});
+
+test('화면 설정: 끊겨서 저장하지 못한 항목은 다음에 바꿀 때 함께 저장', async ({ page }) => {
+  const patches = (r: { url(): string; method(): string }) => r.url().includes('/rest/v1/profiles') && r.method() !== 'GET';
+  await loginOwner(page);
+  await page.goto('/settings');
+  const main = page.locator('main');
+  // 서버에 다른 테마가 저장되어 있는 상태에서 시작한다
+  const first = (await main.getByTestId('theme-onyx-gold').getAttribute('aria-checked')) === 'true' ? 'navy-gold' : 'onyx-gold';
+  const stored = page.waitForResponse((r) => patches(r.request()) && r.ok());
+  await main.getByTestId(`theme-${first}`).click();
+  await stored;
+  const theme = 'deep-teal';
+  await page.route('**/rest/v1/profiles**', (r) => (patches(r.request()) ? r.abort() : r.continue()));
+  await main.getByTestId(`theme-${theme}`).click();
+  await expect(page.getByTestId('toast').first()).toContainText('저장하지 못했어요', { timeout: 15_000 });
+  await page.unroute('**/rest/v1/profiles**');
+  const simple = main.getByTestId('density-simple');
+  const next = (await simple.getAttribute('aria-checked')) === 'true' ? main.getByTestId('density-standard') : simple;
+  const done = page.waitForResponse((r) => patches(r.request()) && r.ok());
+  await next.click();
+  await done;
+  await page.reload();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  await expect(main.getByTestId(`theme-${theme}`)).toHaveAttribute('aria-checked', 'true');
+});
+
+test('이름을 저장하는 사이 더 적은 글자는 그대로 남음', async ({ page }) => {
+  await loginOwner(page);
+  await page.goto('/settings');
+  const name = page.getByTestId('display-name');
+  const original = await name.inputValue();
+  await page.route('**/rest/v1/profiles**', async (r) => {
+    if (r.request().method() !== 'GET') await new Promise((ok) => setTimeout(ok, 1200));
+    await r.continue();
+  });
+  await name.fill('시험가');
+  await name.press('Enter');
+  await page.keyboard.type('나');
+  await expect(page.getByTestId('toast').filter({ hasText: '이름을 저장했어요' })).toBeVisible();
+  await expect(name).toHaveValue('시험가나');
+  await page.unroute('**/rest/v1/profiles**');
+  await name.fill(original || '다솜');
+  await name.press('Enter');
+  await expect(name).toHaveValue(original || '다솜');
 });

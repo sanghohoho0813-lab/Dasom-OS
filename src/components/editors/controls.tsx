@@ -1,10 +1,10 @@
 'use client';
 /** 입력 화면 공통 선택 컨트롤 — 업무·일정·메모 편집기가 같은 컨트롤을 사용 */
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Building2, CalendarDays, type LucideIcon } from 'lucide-react';
 import { addDays, formatShortDate } from '@/lib/dates';
 import { alive, sortBusinesses } from '@/lib/domain';
-import { useToday } from '@/lib/hooks';
+import { useRevealSelected, useToday } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import type { Id, PersonalScope, Priority, Recurrence } from '@/lib/types';
 import { BIZ_COLORS } from '../biz/visual';
@@ -112,15 +112,7 @@ export function OwnerPicker({
   const businesses = useData((s) => s.businesses);
   const list = sortBusinesses(alive(businesses).filter((b) => b.status !== 'inactive' || b.id === value.business_id));
   const lid = useId();
-  const row = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const box = row.current;
-    const on = box?.querySelector<HTMLElement>('[aria-checked=true]');
-    if (!box || !on) return;
-    const [b, c] = [box.getBoundingClientRect(), on.getBoundingClientRect()];
-    if (c.right > b.right) box.scrollLeft += c.right - b.right + 24; // 다음 칩이 조금 보이게
-    else if (c.left < b.left) box.scrollLeft -= b.left - c.left + 24;
-  }, [value.business_id, value.scope]);
+  const row = useRevealSelected<HTMLDivElement>('[aria-checked=true]', `${value.business_id}:${value.scope}`);
   const isOn = (o: Owner) => (o.business_id ? value.business_id === o.business_id : !value.business_id && (value.scope ?? 'personal') === o.scope);
   const chips = (
       <div ref={row} role="radiogroup" aria-labelledby={lid} data-testid={testId} className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">

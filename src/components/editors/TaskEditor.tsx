@@ -114,6 +114,7 @@ function TaskForm({ task, preset, resume, onDone }: { task?: Task; preset?: Part
     editing ? (['todo', 'doing', 'waiting', 'done'] as TaskStatus[]) : (['todo', 'doing', 'waiting'] as TaskStatus[])
   ).map((s) => ({ value: s, label: STATUS_LABEL[s], testId: `status-${s}` }));
 
+  const repeatFrom = d.due_on ?? today; // 저장할 때도 마감일이 없으면 오늘로 채운다
   const wInfo = task && d.status === 'waiting' ? waitingInfo({ ...task, ...d }, today) : null;
 
   return (
@@ -200,7 +201,7 @@ function TaskForm({ task, preset, resume, onDone }: { task?: Task; preset?: Part
             />
             {d.recurrence && (
               <p className="mt-1.5 text-[0.875rem] text-ink-3">
-                {recurrenceLabel(d.due_on === task?.due_on ? d.recurrence : moveRecurrence(d.recurrence, d.due_on), d.due_on ?? today)} · 완료하면 다음 회차가 자동으로 등록돼요.
+                {recurrenceLabel(repeatFrom === task?.due_on ? d.recurrence : moveRecurrence(d.recurrence, repeatFrom), repeatFrom)} · 완료하면 다음 회차가 자동으로 등록돼요.
                 {!d.due_on && ' (마감일이 없으면 오늘 기준)'}
               </p>
             )}

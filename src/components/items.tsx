@@ -6,7 +6,7 @@
 import { Check, ChevronRight, Clock3, Flag, MapPin, Pin, Repeat, Reply } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { toggleTaskDone } from '@/lib/actions';
-import { dueInfo, formatShortDate, relativeTime } from '@/lib/dates';
+import { addDays, dueInfo, formatShortDate, relativeTime } from '@/lib/dates';
 import { STATUS_LABEL, waitingInfo } from '@/lib/domain';
 import { useToday } from '@/lib/hooks';
 import { useData } from '@/lib/store';
@@ -83,8 +83,8 @@ export function TaskRow({
   const done = task.status === 'done';
   const due = dueInfo(task.due_on, today);
   const w = task.status === 'waiting' ? waitingInfo(task, today) : null;
-  // 마감이 지난 것은 아래 줄의 날짜에 이미 보이므로 되풀이하지 않는다
-  const note = reason ?? (w?.needsCheck && !w.reason?.startsWith('마감 ') ? w.reason : undefined);
+  // 마감이 지난 것·며칠째인지는 윗줄에 이미 보이므로 되풀이하지 않는다
+  const note = reason ?? (w?.needsCheck && !/^마감 |일째 회신 대기$/.test(w.reason ?? '') ? w.reason : undefined);
   return (
     <div className="tap flex items-start gap-3 pl-4 sm:pl-5" data-testid="task-row" data-task-id={task.id} data-status={task.status}>
       <div className="pt-3.5">
@@ -118,7 +118,7 @@ export function TaskRow({
             <span className={cx('inline-flex items-center gap-1 font-semibold', w?.needsCheck ? 'text-warning' : 'text-ink-2')}>
               <Reply size={14} aria-hidden="true" />
               {task.waiting_on ? `${task.waiting_on} 회신 대기` : '회신 대기'}
-              {w?.days !== null && w?.days !== undefined && <span className="tnum font-medium">· {w.days}일째</span>}
+              {!!w?.days && <span className="tnum font-medium">· {w.days}일째</span>}
             </span>
           )}
           {!done && task.due_on && (
@@ -153,7 +153,7 @@ export function EventRow({ ev, date, showDate, showBiz = true }: { ev: CalEvent;
       data-testid="event-row"
     >
       <span className="w-[4.25rem] shrink-0 py-3.5 text-[0.875rem]">
-        {showDate && <span className="block font-semibold text-ink">{formatShortDate(date, today)}</span>}
+        {showDate && <span className="block font-semibold text-ink">{date === today ? '오늘' : date === addDays(today, 1) ? '내일' : formatShortDate(date, today)}</span>}
         <span className={cx('tnum block', showDate ? 'text-ink-3' : 'font-semibold text-ink-2')}>
           {ev.all_day || !ev.start_time ? '종일' : ev.start_time}
         </span>

@@ -195,7 +195,13 @@ function CalendarInner() {
               </div>
             ))}
           </div>
-          <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 px-2 text-[0.8125rem] text-ink-3">
+          <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-[0.8125rem] text-ink-3 sm:gap-x-4">
+            {/* 휴대폰은 왼쪽: 오른쪽에 두면 화면 높이에 따라 + 버튼에 가려진다 */}
+            {density !== 'simple' && (
+              <button type="button" className="press -ml-2 min-h-11 rounded-lg px-2 font-semibold text-ink-2 sm:order-last sm:-mr-2 sm:ml-auto" onClick={() => go(selected, weekMode ? null : 'week')}>
+                {weekMode ? '월간 보기' : '주간 보기'}
+              </button>
+            )}
             <span className="inline-flex items-center gap-1.5">
               <span className="h-1.5 w-1.5 rounded-full bg-ink-3" aria-hidden="true" />
               일정(사업체 색)
@@ -204,11 +210,6 @@ function CalendarInner() {
               <span className="h-1.5 w-1.5 rounded-full border border-ink-3" aria-hidden="true" />
               마감 업무
             </span>
-            {density !== 'simple' && (
-              <button type="button" className="press ml-auto min-h-11 rounded-lg px-2 font-semibold text-ink-2" onClick={() => go(selected, weekMode ? null : 'week')}>
-                {weekMode ? '월간 보기' : '주간 보기'}
-              </button>
-            )}
           </p>
         </Card>
 

@@ -134,7 +134,7 @@ export function ensureData() {
     if (adopted || st.status !== 'ready') return;
     adopted = true;
     adoptServerPrefs(st.profile.preferences);
-    bindServerSave((p) => void saveProfile({ preferences: { ...useData.getState().profile.preferences, ...p } }));
+    bindServerSave((p) => saveProfile({ preferences: { ...useData.getState().profile.preferences, ...p } }));
     preloadOfflineGlyphs();
   };
   useData.subscribe(adopt);
