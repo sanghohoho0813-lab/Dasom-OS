@@ -33,9 +33,7 @@ export function Sidebar() {
       <Link href="/" className="mb-7 flex min-h-11 items-center rounded-xl px-2" aria-label="DASOM OS 홈">
         <Logo onShell />
       </Link>
-      <div className="no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <NavList variant="sidebar" />
-      </div>
+      <NavList variant="sidebar" />
       {name && (
         <p className="mt-3 truncate px-3.5 text-[0.875rem] text-shell-label" title={name}>
           {name}님의 업무 공간
@@ -108,7 +106,7 @@ function DeviceMenu() {
 export function DesktopHeader() {
   return (
     <header
-      className="sticky top-0 z-20 hidden h-16 items-center gap-4 border-b border-line bg-canvas/90 px-10 backdrop-blur-md lg:flex"
+      className="sticky top-0 z-20 hidden h-16 items-center gap-2 border-b border-line bg-canvas/90 px-6 backdrop-blur-md lg:flex xl:gap-4 xl:px-10"
       data-testid="desktop-header"
     >
       <div className="min-w-0 flex-1">
@@ -134,11 +132,14 @@ export function DesktopHeader() {
   );
 }
 
-/* ───────────── 모바일 상단바 (시계 항상 표시, 필요 시 2줄) ───────────── */
+/* ───────────── 모바일 상단바 (시계 항상 표시. 세로로 든 폰은 2줄, 가로로 눕히거나 태블릿이면 1줄) ───────────── */
 export function MobileHeader() {
   return (
-    <header className="safe-top sticky top-0 z-20 bg-canvas/90 backdrop-blur-md lg:hidden" data-testid="mobile-header">
-      <div className="flex h-14 items-center gap-1 px-2">
+    <header
+      className="safe-top sticky top-0 z-20 bg-canvas/90 backdrop-blur-md sm:flex sm:items-center sm:gap-1 sm:px-2 lg:hidden"
+      data-testid="mobile-header"
+    >
+      <div className="flex h-14 items-center gap-1 px-2 sm:contents">
         <button
           type="button"
           onClick={ui.openDrawer}
@@ -156,12 +157,12 @@ export function MobileHeader() {
           onClick={ui.openSettings}
           aria-label="빠른 화면 설정"
           data-testid="settings-button-mobile"
-          className="press grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2"
+          className="press order-last grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2"
         >
           <Settings2 size={22} aria-hidden="true" />
         </button>
       </div>
-      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pb-2">
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pb-2 sm:min-h-14 sm:p-0">
         <HeaderClock className="text-[0.875rem] text-ink-2" />
         <ModeBadge compact />
       </div>

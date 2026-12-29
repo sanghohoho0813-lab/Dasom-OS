@@ -124,7 +124,7 @@ function CalendarInner() {
         <OwnerFilterBar value={owner} onChange={setOwner} businesses={filterBiz} />
       </div>
 
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_380px] lg:gap-8">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:grid-cols-[minmax(0,1fr)_380px] xl:gap-8">
         <Card className="p-3 sm:p-4" data-testid={weekMode ? 'week-strip' : 'month-grid'}>
           <div className="mb-2 flex items-center gap-1">
             <h2 className="tnum min-w-0 flex-1 pl-2 text-[1.125rem] font-bold leading-tight text-ink" data-testid="calendar-title" aria-live="polite">
@@ -221,7 +221,7 @@ function CalendarInner() {
             <button
               type="button"
               onClick={() => ui.newEvent({ ...newPreset, date: selected })}
-              className="press inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg"
+              className="press inline-flex min-h-11 shrink-0 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg"
               data-testid="day-add-event"
             >
               <CalendarPlus size={17} aria-hidden="true" />이 날 일정

@@ -213,9 +213,9 @@ export function Overlay({
   const titleId = `${id}-title`;
 
   const panelClass = isDrawer
-    ? 'anim-drawer fixed inset-y-0 left-0 flex w-[min(88vw,340px)] flex-col bg-shell text-shell-fg shadow-3 safe-top safe-bottom'
+    ? 'anim-drawer fixed inset-y-0 left-0 flex w-[min(88vw,340px)] flex-col bg-shell pl-[env(safe-area-inset-left)] text-shell-fg shadow-3 safe-top safe-bottom'
     : [
-        'anim-sheet fixed inset-x-0 bottom-0 flex max-h-[92dvh] flex-col rounded-t-[28px] bg-surface shadow-3 safe-bottom',
+        'anim-sheet fixed inset-x-0 bottom-0 flex max-h-[92dvh] flex-col rounded-t-[28px] bg-surface shadow-3 safe-bottom safe-x',
         'lg:anim-dialog lg:inset-auto lg:left-1/2 lg:top-1/2 lg:max-h-[86dvh] lg:-translate-x-1/2 lg:-translate-y-1/2 lg:rounded-[24px]',
         size === 'lg' ? 'lg:w-[640px]' : 'lg:w-[520px]',
       ].join(' ');

@@ -131,9 +131,11 @@ export function setPref<K extends keyof SyncedPrefs>(key: K, value: SyncedPrefs[
     saveTimer = window.setTimeout(() => {
       const p = unsent;
       unsent = {};
-      // 저장하지 못한 항목은 다음에 바꿀 때 함께 다시 보낸다(그사이 새로 고른 값이 우선)
+      // 저장하지 못한 항목은 다음에 바꿀 때 함께 다시 보낸다. 값은 그때 보냈던 것이 아니라 지금 화면의 것(더 새로 고른 값을 되돌리지 않게)
       void serverSave?.(p).then((ok) => {
-        if (!ok) unsent = { ...p, ...unsent };
+        if (ok) return;
+        const now = pickSynced(usePrefs.getState());
+        unsent = { ...Object.fromEntries(Object.keys(p).map((k) => [k, now[k as keyof SyncedPrefs]])), ...unsent };
       });
     }, 600);
   }

@@ -103,10 +103,10 @@ function TasksInner() {
 
   const specialLabel = special === 'today' ? '오늘까지 할 일만' : special === 'overdue' ? '마감 지난 업무만' : null;
 
-  /** 지금 고른 상태에는 없지만 다른 상태에 검색 결과가 있으면 그리로 안내한다 */
+  /** 지금 보는 목록(상태·오늘까지·마감 지남)에는 없지만 다른 곳에 검색 결과가 있으면 그리로 안내한다 */
   const found: { status: StatusFilter; label: string } | null = !q.trim()
     ? null
-    : status !== 'open' && counts.open
+    : (status !== 'open' || special) && counts.open
       ? { status: 'open', label: '진행할' }
       : status !== 'done' && counts.done
         ? { status: 'done', label: '완료한' }

@@ -2,7 +2,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, Trash2 } from 'lucide-react';
 import { addEvent, softDelete, updateEvent } from '@/lib/actions';
-import { recurrenceLabel } from '@/lib/dates';
+import { addDays, formatKDate, occurrencesBetween, recurrenceLabel } from '@/lib/dates';
 import { useSlow, useToday } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { ui, useUI } from '@/lib/ui';
@@ -82,6 +82,8 @@ function EventForm({ ev, preset, resume, onDone }: { ev?: CalEvent; preset?: Par
           ? '종료가 시작보다 빨라요. 자정을 넘기는 일정은 종료를 비워 주세요.'
           : null;
   const blocked = saving || !d.title.trim() || !!timeError;
+  /** 주말에 '평일'을 고르면 고른 날에는 일정이 없다. 저장이 안 된 것처럼 보이지 않게 첫 날짜를 알린다 */
+  const firstDate = d.recurrence ? occurrencesBetween(d.recurrence, d.date, d.date, addDays(d.date, 7))[0] : null;
 
   const save = async () => {
     if (blocked) return;
@@ -166,6 +168,7 @@ function EventForm({ ev, preset, resume, onDone }: { ev?: CalEvent; preset?: Par
             {d.recurrence && (
               <p className="mt-1.5 text-[0.875rem] text-ink-3">
                 {recurrenceLabel(d.recurrence, d.date)}
+                {firstDate && firstDate !== d.date && ` · 첫 일정은 ${formatKDate(firstDate)}`}
                 {ev?.recurrence && ' · 수정·삭제는 모든 회차에 함께 적용돼요.'}
               </p>
             )}

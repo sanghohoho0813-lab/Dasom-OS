@@ -89,13 +89,14 @@ describe('먼저 할 일: 방금 끝낸 반복 업무의 다음 회차는 맨 �
       rep('매일', '2026-12-11', 'daily'),
       rep('평일', '2026-12-11', 'weekly', { weekdays: [1, 2, 3, 4, 5] }),
       rep('매주', '2026-12-17', 'weekly'),
+      rep('매주(사흘 늦게 끝냄)', '2026-12-14', 'weekly'),
       rep('매월', '2027-01-10', 'monthly', { day: 10 }, { priority: 'high' }),
       rep('매년', '2027-12-10', 'yearly', { day: 10 }, { priority: 'high' }),
     ]) expect(titles([t, plain])).toEqual(['날짜 없음', t.title]);
   });
   it('차례가 다가온 반복 업무와 이미 시작한 것, 오늘·지난 것은 앞', () => {
     for (const t of [
-      rep('매주 6일 뒤', '2026-12-16', 'weekly'),
+      rep('매주 3일 뒤', '2026-12-13', 'weekly'),
       rep('매월 7일 뒤', '2026-12-17', 'monthly', { day: 17 }),
       rep('매월 시작함', '2027-01-10', 'monthly', { day: 10 }, { status: 'doing' }),
       rep('매일 오늘', TODAY, 'daily'),

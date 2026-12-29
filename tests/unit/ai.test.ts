@@ -53,6 +53,23 @@ describe('AI 결과가 실제 데이터와 일치', () => {
     }
   });
 
+  it('이번 차례를 끝낸 반복 업무는 브리핑·우선순위에서 먼저 하라고 하지 않는다(홈과 같게)', () => {
+    const empty = { businesses: [], milestones: [], now: NOW };
+    const daily = makeTask({ title: '일일 점검', due_on: '2026-12-11', recurrence: { freq: 'daily', interval: 1 } });
+    const rent = makeTask({ title: '임대료', due_on: '2027-01-10', priority: 'high', recurrence: { freq: 'monthly', interval: 1, day: 10 } });
+    const wait = makeTask({ title: '세무사 회신', status: 'waiting', requested_on: TODAY });
+    const events = [makeEvent({ title: '은행 방문', date: TODAY, start_time: '15:00' })];
+    const brief = runTodayBriefing({ ...empty, events, tasks: [daily, rent, makeTask({ title: '명함 주문' })] });
+    expect(brief.headline).toBe('오늘 일정 1건이 있어요.');
+    expect(brief.sections.map((x) => x.title)).toEqual(['오늘 일정']);
+    expect(runPriority({ ...empty, events: [], tasks: [daily, rent, makeTask({ title: '명함 주문' })] }).headline).toBe("'명함 주문'부터 처리하세요.");
+    const none = runPriority({ ...empty, events: [], tasks: [daily, wait] });
+    expect(none.headline).toBe('지금 처리할 업무가 없어요');
+    expect(none.insufficient).toContain('다음 차례를 기다리는 반복 업무');
+    // 오늘 차례인 회차는 그대로 추천한다
+    expect(runPriority({ ...empty, events: [], tasks: [{ ...daily, due_on: TODAY }] }).headline).toContain('일일 점검');
+  });
+
   it('누락 점검: 마감이 지난 회신 대기가 있으면 놓친 업무가 없다고 하지 않는다', () => {
     const t = makeTask({ title: '계약서', status: 'waiting', requested_on: '2026-12-05', expected_reply_on: '2026-12-20', due_on: '2026-12-08' });
     const r = runFollowupCheck({ tasks: [t], events: [], businesses: [], milestones: [], now: NOW });

@@ -10,7 +10,7 @@ export function Fab({ label, onClick, testId = 'fab' }: { label: string; onClick
       aria-label={label}
       data-testid={testId}
       data-fab
-      className="press fixed bottom-[calc(var(--bottom-nav-h)+16px+env(safe-area-inset-bottom))] right-4 z-20 grid h-14 w-14 place-items-center rounded-full bg-primary text-primary-fg shadow-2 lg:hidden"
+      className="press fixed bottom-[calc(var(--bottom-nav-h)+16px+env(safe-area-inset-bottom))] right-[calc(1rem+env(safe-area-inset-right))] z-20 grid h-14 w-14 place-items-center rounded-full bg-primary text-primary-fg shadow-2 lg:hidden"
     >
       <Plus size={28} strokeWidth={2.4} aria-hidden="true" />
     </button>

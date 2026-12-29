@@ -15,6 +15,7 @@ import {
   isOpen,
   overdueTasks,
   rankTasks,
+  turnOf,
   todayTasks,
   waitingInfo,
   waitingNeedingCheck,
@@ -160,7 +161,7 @@ export function runTodayBriefing(input: AIInput): AIResult {
   if (overdue.length) parts.push(`지난 마감 ${overdue.length}건`);
   if (checks.length) parts.push(`회신 확인 ${checks.length}건`);
   if (todaysEvents.length) parts.push(`오늘 일정 ${todaysEvents.length}건`);
-  const ranked = rankTasks(tasks, today).filter((s) => s.score > 0);
+  const ranked = rankTasks(tasks, today).filter((s) => s.score > 0 && turnOf(s.task, today) !== 2);
   const headline = parts.length
     ? `${parts.join(', ')}이 있어요.${ranked[0] ? ` 먼저 '${ranked[0].task.title}'부터 보세요.` : ''}`
     : '오늘 급한 마감이나 확인할 회신은 없어요.';
@@ -218,7 +219,7 @@ export function runPriority(input: AIInput): AIResult {
   const tasks = alive(input.tasks);
   const open = tasks.filter(isOpen);
   const b = base('ai.priority', input, open.length);
-  const ranked = rankTasks(tasks, today);
+  const ranked = rankTasks(tasks, today).filter((s) => turnOf(s.task, today) !== 2); // 이번 차례를 끝낸 반복 업무는 추천하지 않는다(홈과 같게)
 
   if (open.length === 0) {
     return {
@@ -232,7 +233,7 @@ export function runPriority(input: AIInput): AIResult {
     return {
       ...b,
       headline: '지금 처리할 업무가 없어요',
-      insufficient: '열린 업무가 모두 회신 대기 중이고, 아직 확인할 시점이 되지 않았어요.',
+      insufficient: '열린 업무가 모두 회신 대기 중이거나, 다음 차례를 기다리는 반복 업무예요.',
       sections: [],
     };
   }

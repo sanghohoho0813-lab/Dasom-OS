@@ -138,8 +138,8 @@ export default function HomePage() {
   const showOnboarding = mode === 'live' && alive(businesses).length === 0;
   // 숫자를 눌렀을 때 빈 날이 아니라 남은 첫 일정이 있는 날이 열리게
   const weekHref = `/calendar?view=week${d.week.length && d.week[0].date !== today ? `&date=${d.week[0].date}` : ''}`;
-  // 간편 보기에서는 오늘 일정만
-  const weekList = firstOfEach(simple ? d.week.filter((o) => o.date === today) : d.week).slice(0, 4);
+  // 간편 보기에서는 오늘 일정만. 4건까지 보이되 오늘 일정은 빠뜨리지 않는다
+  const weekList = firstOfEach(simple ? d.week.filter((o) => o.date === today) : d.week).filter((o, i) => i < 4 || o.date === today);
   const top = d.ranked.slice(0, 3);
   const rest = d.ranked.length - top.length;
   // 간편 보기에서도 확인이 필요한 회신(실제 위험)은 숨기지 않는다
@@ -154,7 +154,7 @@ export default function HomePage() {
           <p className="text-[0.9375rem] font-medium text-ink-3" data-testid="home-date">
             {formatKDate(today, true)}
           </p>
-          <h1 className="mt-1 text-[1.625rem] font-bold leading-tight tracking-[-0.02em] text-ink lg:text-[2rem]" data-testid="home-greeting">
+          <h1 className="mt-1 text-balance text-[1.625rem] font-bold leading-tight tracking-[-0.02em] text-ink lg:text-[2rem]" data-testid="home-greeting">
             {displayName ? `${displayName}님, ` : ''}
             {/* 서버에서 그린 첫 화면에서는 보이지 않는 문장으로 자리만 잡고(줄이 밀리지 않게), 브라우저에서 고른 문장을 보인다 */}
             {greeting ?? <span className="invisible">{GREETINGS[0]}</span>}
@@ -162,7 +162,7 @@ export default function HomePage() {
         </div>
         {/* 첫 등록 전(서버, 사업체·기록 0)에는 0만 있는 요약 대신 등록 안내를 바로 보인다 */}
         {!(showOnboarding && d.openCount === 0 && d.week.length === 0) && (
-        <nav aria-label="오늘 요약" className="flex rounded-[22px] bg-surface p-1.5 lg:w-[460px] lg:shrink-0" data-testid="home-summary">
+        <nav aria-label="오늘 요약" className="flex rounded-[22px] bg-surface p-1.5 lg:w-[380px] lg:shrink-0 xl:w-[460px]" data-testid="home-summary">
           <Metric
             href="/tasks?filter=today"
             label="오늘 할 일"
@@ -209,7 +209,7 @@ export default function HomePage() {
         </section>
       )}
 
-      <div className="grid grid-cols-1 gap-7 lg:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] lg:gap-8">
+      <div className="grid grid-cols-1 gap-7 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] xl:grid-cols-[minmax(0,1fr)_minmax(320px,380px)] xl:gap-8">
         <div className="min-w-0 space-y-7 lg:space-y-9">
           <section aria-labelledby="prio-title" data-testid="priority-section">
             <SectionHeader

@@ -147,6 +147,8 @@ html[data-font='lg'] {
     overflow-wrap: break-word;
     background: var(--t-canvas);
     min-height: 100dvh;
+    /* 가로로 눕힌 아이폰: 카메라 자리에 글과 버튼이 가리지 않게 */
+    padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
   }
 
   button,
@@ -308,6 +310,10 @@ body:has([data-variant='sheet']) .toasts {
   bottom: auto;
   top: max(8px, env(safe-area-inset-top));
 }
+/* 키보드가 열려 시트가 화면 위끝까지 올라오면 오른쪽 위 닫기 버튼 자리는 비워 둔다 */
+body:has([data-variant='sheet'][data-keyboard]) .toasts {
+  padding-right: 4.5rem;
+}
 body:has([data-variant='sheet']) .toasts > :not(:last-child) {
   display: none;
 }
@@ -383,6 +389,10 @@ html[data-motion='reduce'] *::after {
 
 @utility safe-bottom {
   padding-bottom: env(safe-area-inset-bottom);
+}
+@utility safe-x {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
 }
 @utility safe-top {
   padding-top: env(safe-area-inset-top);

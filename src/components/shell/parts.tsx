@@ -167,58 +167,62 @@ export function NavList({ onNavigate, variant }: { onNavigate?: (href: string) =
   const system = NAV_ITEMS.filter((n) => n.group === 'system');
   return (
     <nav aria-label="전체 메뉴" className="flex min-h-0 flex-1 flex-col" data-testid={`nav-list-${variant}`}>
-      <ul className="space-y-1">
-        {main.map((n) => {
-          const on = active === n.id;
-          return (
-            <li key={n.id}>
-              <Link
-                href={n.href}
-                onClick={go(n.href)}
-                className={itemCls(on)}
-                aria-current={on ? 'page' : undefined}
-                data-testid={`${variant}-link-${n.id}`}
-              >
-                <n.icon size={21} strokeWidth={on ? 2.3 : 1.9} aria-hidden="true" className={on ? 'text-shell-icon-active' : ''} />
-                {n.label}
-              </Link>
-            </li>
-          );
-        })}
-      </ul>
+      {/* PC: 창이 낮아도 '설정'은 늘 보이고, 그 위 목록만 밀린다 */}
+      <div className={variant === 'sidebar' ? 'no-scrollbar min-h-0 flex-1 overflow-y-auto' : undefined}>
+        <ul className="space-y-1">
+          {main.map((n) => {
+            const on = active === n.id;
+            return (
+              <li key={n.id}>
+                <Link
+                  href={n.href}
+                  onClick={go(n.href)}
+                  className={itemCls(on)}
+                  aria-current={on ? 'page' : undefined}
+                  data-testid={`${variant}-link-${n.id}`}
+                >
+                  <n.icon size={21} strokeWidth={on ? 2.3 : 1.9} aria-hidden="true" className={on ? 'text-shell-icon-active' : ''} />
+                  {n.label}
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
 
-      {list.length > 0 && (
-        <div className="mt-5">
-          <p className="mb-1.5 px-3.5 text-[0.8125rem] font-semibold text-shell-label">사업체 바로가기</p>
-          <ul className="space-y-0.5">
-            {list.map((b) => {
-              const href = `/businesses/${b.id}`;
-              const on = pathname === href;
-              return (
-                <li key={b.id}>
-                  <Link
-                    href={href}
-                    prefetch
-                    onClick={(e) => {
-                      if (onNavigate) {
-                        e.preventDefault();
-                        onNavigate(href);
-                      } else router.push(href);
-                    }}
-                    className={cx(itemCls(on), 'min-h-11 text-[0.9375rem]')}
-                    aria-current={on ? 'page' : undefined}
-                  >
-                    <BizIcon biz={b} size="sm" />
-                    <span className="truncate">{b.name}</span>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      )}
+        {list.length > 0 && (
+          <div className="mt-5">
+            <p className="mb-1.5 px-3.5 text-[0.8125rem] font-semibold text-shell-label">사업체 바로가기</p>
+            <ul className="space-y-0.5">
+              {list.map((b) => {
+                const href = `/businesses/${b.id}`;
+                const on = pathname === href;
+                return (
+                  <li key={b.id}>
+                    <Link
+                      href={href}
+                      prefetch
+                      onClick={(e) => {
+                        if (onNavigate) {
+                          e.preventDefault();
+                          onNavigate(href);
+                        } else router.push(href);
+                      }}
+                      className={cx(itemCls(on), 'min-h-11 text-[0.9375rem]')}
+                      aria-current={on ? 'page' : undefined}
+                    >
+                      <BizIcon biz={b} size="sm" />
+                      <span className="truncate">{b.name}</span>
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
 
-      <div className="mt-auto pt-5">
+      </div>
+
+      <div className={cx('mt-auto', variant === 'drawer' && 'pt-5')}>
         <div className="mb-2 border-t border-shell-border" />
         <ul className="space-y-1">
           {system.map((n) => {

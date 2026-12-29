@@ -16,7 +16,7 @@ import { GlobalEditors } from '../editors/GlobalEditors';
 export function ShellSkeleton() {
   return (
     <div className="min-h-dvh lg:pl-[264px]" aria-busy="true" aria-label="불러오는 중">
-      <div className="mx-auto max-w-[1180px] space-y-4 px-4 pt-24 sm:px-6 lg:px-10">
+      <div className="mx-auto max-w-[1180px] space-y-4 px-4 pt-24 sm:px-6 xl:px-10">
         <div className="skeleton h-9 w-48" />
         <div className="skeleton h-5 w-64" />
         <div className="grid grid-cols-3 gap-3">
@@ -123,7 +123,7 @@ function AppFrame({ children, inFrame }: { children: ReactNode; inFrame: boolean
       <DesktopHeader />
       <main
         id="main"
-        className="mx-auto w-full max-w-[1180px] px-4 pb-[calc(var(--bottom-nav-h)+88px+env(safe-area-inset-bottom))] pt-3 sm:px-6 lg:px-10 lg:pb-14 lg:pt-7"
+        className="mx-auto w-full max-w-[1180px] px-4 pb-[calc(var(--bottom-nav-h)+88px+env(safe-area-inset-bottom))] pt-3 sm:px-6 lg:pb-14 xl:px-10 lg:pt-7"
       >
         <DataGate>
           <PageEnter>{children}</PageEnter>

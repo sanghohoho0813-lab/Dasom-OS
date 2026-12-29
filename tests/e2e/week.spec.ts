@@ -193,3 +193,57 @@ test('주말에 만든 평일 일정은 그 주말이 아니라 다음 평일부
   await page.goto('/calendar?date=2027-02-01');
   await expect(page.getByTestId('day-panel')).toContainText('오픈 점검');
 });
+
+test('오늘까지 할 일만 보다가 검색하면, 다른 날의 진행할 업무로 안내', async ({ page }) => {
+  await seed(page, MON, '/tasks?filter=today', {
+    tasks: [{ title: '우유 사기', due_on: '2027-01-04' }, { title: '계약서 스캔' }, { title: '계약서 초안', status: 'done', completed_at: '2027-01-03T01:00:00.000Z' }, { title: '필름 인화' }],
+  });
+  await expect(page.getByTestId('task-row')).toHaveCount(1);
+  await page.getByTestId('task-search').fill('계약서');
+  await expect(page.locator('main')).toContainText('여기에는 없고, 진행할 업무에 1건 있어요');
+  await page.getByTestId('search-elsewhere').click();
+  await expect(page).not.toHaveURL(/filter=/);
+  await expect(row(page, '계약서 스캔')).toBeVisible();
+});
+
+test('간편 보기: 오늘 일정은 4건이 넘어도 모두 보임', async ({ page }) => {
+  await seed(page, '2027-01-04T14:00:00+09:00', '/settings', {
+    events: ['09:30', '10:00', '11:00', '13:00', '15:30', '18:00'].map((t, i) => ({ title: `약속 ${i + 1}`, date: '2027-01-04', start_time: t })),
+  });
+  await page.locator('main').getByTestId('density-simple').click();
+  await page.goto('/');
+  await expect(page.getByTestId('today-events')).toContainText('약속 6');
+  await expect(page.getByTestId('today-events').getByTestId('event-row')).toHaveCount(6);
+});
+
+test('키보드가 열린 시트에서 안내가 닫기 버튼을 덮지 않음', async ({ page }, info) => {
+  test.skip(!isMobileProject(info), '모바일 전용');
+  await seed(page, MON, '/tasks', { tasks: [{ title: '우유 사기' }, { title: '계약서 스캔' }] });
+  // 휴대폰 키보드 흉내: 보이는 높이만 줄인다
+  await page.evaluate(() => {
+    const vv = window.visualViewport!;
+    Object.defineProperty(vv, 'height', { configurable: true, get: () => window.innerHeight - 320 });
+    vv.dispatchEvent(new Event('resize'));
+  });
+  await row(page, '우유 사기').getByTestId('task-check').click();
+  await expect(toastEl(page)).toBeVisible();
+  await row(page, '계약서 스캔').getByTestId('task-open').click();
+  await expect(page.getByTestId('task-editor')).toHaveAttribute('data-keyboard', 'open');
+  await expect(toastEl(page)).toBeVisible();
+  const t = (await toastEl(page).boundingBox())!;
+  const x = (await page.getByTestId('overlay-close').boundingBox())!;
+  expect(t.x + t.width <= x.x || t.y + t.height <= x.y).toBe(true);
+  await page.getByTestId('overlay-close').click();
+  await expect(page.getByTestId('task-editor')).toHaveCount(0);
+});
+
+test('주말에 평일 반복을 고르면 첫 일정이 언제인지 미리 알림', async ({ page }) => {
+  await seed(page, MON, '/calendar?date=2027-01-30', {});
+  await page.getByTestId('day-add-event').click();
+  await page.getByTestId('event-title').fill('아침 회의');
+  await page.getByRole('button', { name: /반복·알림/ }).click();
+  await page.getByTestId('event-editor').getByRole('radio', { name: '평일' }).click();
+  await expect(page.getByTestId('event-editor')).toContainText('첫 일정은 2월 1일 (월)');
+  await page.getByTestId('event-editor').getByRole('radio', { name: '매주' }).click();
+  await expect(page.getByTestId('event-editor')).not.toContainText('첫 일정은');
+});
