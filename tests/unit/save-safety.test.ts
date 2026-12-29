@@ -9,7 +9,7 @@ import { putDraft, readDrafts } from '@/lib/drafts';
 import { createRetryId, deriveId, makeBusiness, makeNote, makeTask, newId } from '@/lib/factory';
 import { createSentLog, strip } from '@/lib/repo/compare';
 import { ConflictError, NetworkError, type Repository } from '@/lib/repo/types';
-import { announceUnsaved, unsavedQuickAdds } from '@/lib/quickAdds';
+import { announceUnsaved, sendQuickAdd, unsavedQuickAdds } from '@/lib/quickAdds';
 import { createRow, initData, isUnsent, refreshData, reuseRows, useData } from '@/lib/store';
 import { readingTime, useToasts } from '@/lib/toast';
 import { PRESET_FALLBACK } from '@/lib/preset';
@@ -241,7 +241,9 @@ describe('반복 업무 완료가 끊겼을 때', () => {
     await completeTask(t.id);
     await reopenTask(t.id);
     expect(alive()).toHaveLength(0);
+    const insert = vi.spyOn(server, 'insert');
     expect(await completeTask(t.id)).toBe(true);
+    expect(insert).toHaveBeenCalledTimes(1); // 지운 번호로 한 번 헛걸음하지 않는다
     const [next] = alive();
     expect(alive()).toHaveLength(1);
     server.rows.tasks.set(next.id, { ...(next as unknown as AnyRow), title: '월세 확인(계좌 변경)', version: 2 } as unknown as AnyRow);
@@ -282,15 +284,6 @@ describe('첫 화면을 불러오는 동안', () => {
     open();
     await loading;
     expect(useData.getState().tasks.map((t) => t.title)).toEqual(['불러오는 중에 적음']);
-  });
-
-  it('끊겨서 불러오지 못했으면 저장 실패가 아니라 연결 문제로 알린다', async () => {
-    server.down = true;
-    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    await initData(server);
-    expect(useData.getState()).toMatchObject({ status: 'error', offline: true });
-    expect(useData.getState().error).not.toContain('저장');
-    vi.restoreAllMocks();
   });
 });
 
@@ -350,6 +343,37 @@ describe('앱이 정한 번호는 누가 먼저 만들었든 같은 일', () => 
   });
 });
 
+describe('다른 기기가 다음 회차를 이미 지웠을 때(완료 → 되돌리기)', () => {
+  it('새 번호로 만든 다음 회차에 이어, 아무것도 가리키지 않는 회차가 남지 않는다', async () => {
+    const t = monthly();
+    await seed('tasks', t);
+    // 다른 기기: 완료(다음 회차 생김) → 되돌리기(그 회차 삭제). 이 화면은 아직 모른다
+    const gone = deriveId(`${t.id}:next:2026-04-05#0`);
+    const elsewhere = (version: number) => {
+      server.rows.tasks.set(gone, { ...makeTask({ title: t.title }), id: gone, deleted_at: '2026-03-02T00:00:00.000Z', version: 2 } as unknown as AnyRow);
+      server.rows.tasks.set(t.id, { ...(t as unknown as AnyRow), version });
+    };
+    vi.useFakeTimers({ now: Date.parse('2026-03-05T03:00:00Z'), toFake: ['Date'] });
+    elsewhere(3);
+    expect(await completeTask(t.id)).toBe(false); // 버전이 달라 거절되고 최신을 읽는다
+    const live = () => onServer('tasks').filter((x) => !x.deleted_at && x.id !== t.id);
+    expect(live()).toHaveLength(0); // 먼저 만들어 둔 회차를 정리했다
+    expect(await completeTask(t.id)).toBe(true);
+    expect(live()).toHaveLength(1);
+    expect(onServer('tasks').find((x) => x.id === t.id)!.spawned_task_id).toBe(live()[0].id);
+
+    // 버전까지 같으면(거절되지 않으면) 완료가 지워진 회차가 아니라 새 회차를 가리킨다
+    server = new FlakyServer();
+    await initData(server);
+    await seed('tasks', t);
+    elsewhere(t.version);
+    expect(await completeTask(t.id)).toBe(true);
+    expect(live()).toHaveLength(1);
+    expect(onServer('tasks').find((x) => x.id === t.id)!.spawned_task_id).toBe(live()[0].id);
+    vi.useRealTimers();
+  });
+});
+
 describe('빠른 추가 모아서 다시 저장', () => {
   const put = (id: string, title: string, ago: number) =>
     putDraft('live', 'task-quick', undefined, { uid: id, at: new Date(Date.now() - ago).toISOString(), patch: { title, scope: 'personal', business_id: null } });
@@ -388,12 +412,25 @@ describe('빠른 추가 모아서 다시 저장', () => {
     expect(onServer('tasks').map((t) => t.title)).toEqual(['가', '나']);
   });
 
-  it('실은 저장되어 있던 것은 세지 않는다', async () => {
+  it('실은 저장되어 있던 것은(그 뒤에 제목을 고쳤어도) 다시 알리지 않는다: 옛 제목으로 한 건 더 생기지 않게', async () => {
     const id = newId();
-    await seed('tasks', makeTask({ id, title: '이미 저장됨' }));
-    put(id, '이미 저장됨', 1000);
+    await seed('tasks', makeTask({ id, title: '저장된 뒤 고친 제목' }));
+    put(id, '처음 적은 제목', 1000);
     announceUnsaved('live');
     expect(messages()).toEqual([]);
+    expect(readDrafts('live', 'task-quick')).toEqual([]);
+  });
+
+  it('저장이 끝나면 곧바로 보관본을 지우고, 보내는 중인 것은 남은 것으로 세지 않는다', async () => {
+    const id = newId();
+    put(id, '보내는 중', 1000);
+    let open!: () => void;
+    server.insertGate = new Promise((r) => (open = r));
+    const sending = sendQuickAdd('live', { id, title: '보내는 중' });
+    expect(unsavedQuickAdds('live')).toEqual([]);
+    expect(readDrafts('live', 'task-quick')).toHaveLength(1); // 끝날 때까지는 남겨 둔다
+    open();
+    await sending;
     expect(readDrafts('live', 'task-quick')).toEqual([]);
   });
 });

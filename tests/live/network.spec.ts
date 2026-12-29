@@ -271,7 +271,7 @@ test('반복 업무를 완료할 때 응답이 사라져도 다음 회차가 남
   await expect(rowOf(page, '매주 반복 확인').and(page.locator('[data-status=todo]'))).toHaveCount(1);
 });
 
-test('빠른 추가가 저장되지 않으면 글을 돌려주고, 로그인이 풀렸으면 다시 로그인한 뒤 한 번에 다시 저장', async ({ page, context }) => {
+test('빠른 추가가 저장되지 않으면 남겨 두었다가 한 번에 다시 저장, 로그인이 풀렸으면 다시 로그인한 뒤 한 번에 다시 저장', async ({ page, context }) => {
   await login(page, '/');
   const input = page.getByTestId('quick-add-input');
   await expect(input).toBeVisible(); // 첫 불러오기가 끝난 뒤에 끊는다
@@ -279,10 +279,11 @@ test('빠른 추가가 저장되지 않으면 글을 돌려주고, 로그인이 
   await input.fill('끊긴 채 적은 할 일');
   await input.press('Enter');
   await expect(input).toHaveValue(''); // 바로 비워 다음 일을 적을 수 있다
-  await expect(toastWith(page, '저장하지 못했어요')).toBeVisible({ timeout: 15_000 });
-  await expect(input).toHaveValue('끊긴 채 적은 할 일');
+  const failed = toastWith(page, '저장하지 못했어요 · 끊긴 채 적은');
+  await expect(failed).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId('toast')).toHaveCount(1); // 같은 뜻의 안내를 두 개 띄우지 않는다
   await online(context, true);
-  await input.press('Enter');
+  await failed.getByTestId('toast-action').click();
   await expect(toastWith(page, '업무를 등록했어요')).toBeVisible();
 
   await input.fill('로그인이 풀린 채 적은 할 일');
@@ -325,8 +326,8 @@ test('빠른 추가 다섯 건이 끊겨도 하나도 잃지 않고, 다시 열�
     await input.fill(`연달아 적은 일 ${i}`);
     await input.press('Enter');
   }
-  await expect(toastWith(page, '업무 4건을 저장하지 못했어요')).toBeVisible({ timeout: 20_000 });
-  await expect(input).toHaveValue(/연달아 적은 일/); // 비어 있던 입력칸에 하나는 돌려준다
+  await expect(toastWith(page, '업무 5건을 저장하지 못했어요')).toBeVisible({ timeout: 20_000 });
+  await expect(input).toHaveValue('');
   await page.reload();
   const all = toastWith(page, '업무 5건을 저장하지 못했어요');
   await expect(all).toBeVisible();
@@ -338,24 +339,25 @@ test('빠른 추가 다섯 건이 끊겨도 하나도 잃지 않고, 다시 열�
   await expect(page.getByTestId('toast')).toHaveCount(0);
 });
 
-test('돌려받은 빠른 추가 글을 자세히로 옮겨 저장해도 한 건, 남은 안내 없음', async ({ page }) => {
+test('저장하지 못한 빠른 추가를 새 업무 시트에서 이어 써도 한 건, 남은 안내 없음', async ({ page }) => {
   await login(page, '/');
   await loseResponses(page, 'POST', 3);
   const input = page.getByTestId('quick-add-input');
-  await input.fill('자세히로 옮긴 일');
+  await input.fill('시트에서 이어 쓴 일');
   await input.press('Enter');
-  await expect(input).toHaveValue('자세히로 옮긴 일', { timeout: 15_000 });
-  await page.getByRole('button', { name: '자세히' }).first().click();
-  await expect(page.getByTestId('task-title')).toHaveValue('자세히로 옮긴 일');
+  await expect(toastWith(page, '저장하지 못했어요 · 시트에서 이어')).toBeVisible({ timeout: 15_000 });
+  await page.getByTestId('fab').click();
+  await page.getByTestId('draft-resume').click();
+  await expect(page.getByTestId('task-title')).toHaveValue('시트에서 이어 쓴 일');
   await page.getByTestId('task-more').click();
   await page.locator('#task-memo').fill('시트에서 더한 메모');
   await page.getByTestId('task-save').click();
   await expect(page.getByTestId('task-editor')).toBeHidden();
   await page.unroute('**/rest/v1/tasks*');
   await page.goto('/tasks');
-  await expect(rowOf(page, '자세히로 옮긴 일')).toHaveCount(1);
+  await expect(rowOf(page, '시트에서 이어 쓴 일')).toHaveCount(1);
   await expect(page.getByTestId('toast')).toHaveCount(0);
-  await rowOf(page, '자세히로 옮긴 일').getByTestId('task-open').click();
+  await rowOf(page, '시트에서 이어 쓴 일').getByTestId('task-open').click();
   await expect(page.locator('#task-memo')).toHaveValue('시트에서 더한 메모');
 });
 
@@ -446,4 +448,52 @@ test('첫 화면을 불러오는 동안 추가한 업무가 목록에서 사라�
   await expect(rowOf(page, '불러오는 중에 적은 일')).toHaveCount(1, { timeout: 10_000 });
   await page.waitForTimeout(1500); // 늦게 도착한 옛 목록이 지우지 않는지
   await expect(rowOf(page, '불러오는 중에 적은 일')).toHaveCount(1);
+});
+
+test('다른 기기에서 완료했다가 되돌린 반복 업무를 옛 화면에서 완료해도, 다음 회차는 하나', async ({ page, browser }) => {
+  await login(page);
+  await page.getByTestId('fab').click();
+  await page.getByTestId('task-title').fill('되돌린 반복 업무');
+  await page.getByTestId('task-more').click();
+  await page.getByTestId('task-recurrence').getByRole('radio', { name: '매일' }).click();
+  await page.getByTestId('task-save').click();
+  await expect(page.getByTestId('task-editor')).toBeHidden();
+  const pc = await otherDevice(browser, '/tasks');
+  await rowOf(pc, '되돌린 반복 업무').getByTestId('task-check').click();
+  await toastWith(pc, '완료했어요').getByTestId('toast-action').click();
+  await expect(rowOf(pc, '되돌린 반복 업무').and(pc.locator('[data-status=todo]'))).toHaveCount(1);
+  await pc.waitForTimeout(500); // 되돌리기가 서버에 모두 들어갈 때까지
+
+  await rowOf(page, '되돌린 반복 업무').getByTestId('task-check').click();
+  await expect(toastWith(page, '다른 기기에서 먼저 바뀐')).toBeVisible();
+  await page.waitForTimeout(500);
+  await rowOf(page, '되돌린 반복 업무').getByTestId('task-check').click();
+  await expect(toastWith(page, '완료했어요')).toBeVisible();
+  await page.reload();
+  await expect(rowOf(page, '되돌린 반복 업무').and(page.locator('[data-status=todo]'))).toHaveCount(1);
+  await pc.context().close();
+});
+
+test('응답을 잃은 완료 뒤에 같은 업무를 바로 고쳐도, 다른 기기 탓으로 돌리거나 버리지 않음', async ({ page }) => {
+  await login(page);
+  await page.getByTestId('fab').click();
+  await page.getByTestId('task-title').fill('응답을 잃은 뒤 고칠 일');
+  await page.getByTestId('task-save').click();
+  await expect(page.getByTestId('task-editor')).toBeHidden();
+  await loseResponses(page, 'PATCH', 3);
+  await page.route('**/rest/v1/links*', (r) => r.abort()); // 다시 읽기도 아직 안 된다
+  const row = rowOf(page, '응답을 잃은 뒤 고칠 일');
+  await row.getByTestId('task-open').click();
+  await page.locator('#task-memo').fill('응답을 잃은 메모');
+  await page.getByTestId('task-save').click();
+  await expect(toastWith(page, '저장하지 못했어요')).toBeVisible({ timeout: 15_000 });
+  await page.mouse.click(5, 5);
+  await expect(page.getByTestId('task-editor')).toHaveCount(0);
+  await row.getByTestId('task-check').click();
+  await expect(toastWith(page, '완료했어요')).toBeVisible();
+  await expect(toastWith(page, '다른 기기')).toHaveCount(0);
+  await page.unroute('**/rest/v1/links*');
+  await page.goto('/tasks?status=done');
+  await rowOf(page, '응답을 잃은 뒤 고칠 일').getByTestId('task-open').click();
+  await expect(page.locator('#task-memo')).toHaveValue('응답을 잃은 메모');
 });

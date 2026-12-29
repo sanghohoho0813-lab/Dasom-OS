@@ -68,7 +68,7 @@ function sanitizeTask<T extends Partial<Task>>(p: T): T {
   return out;
 }
 
-/** silent: 부르는 쪽이 저장 안내를 직접 띄울 때(빠른 추가의 '구분 바꾸기' 버튼 등) */
+/** silent: 부르는 쪽이 저장됨·끊김 안내를 직접 띄울 때(빠른 추가의 `구분 바꾸기`·`다시 저장`) */
 export async function addTask(input: TaskInput, opts: { silent?: boolean } = {}): Promise<Task | null> {
   const clean = sanitizeTask(input);
   if (!clean.title) {
@@ -76,7 +76,7 @@ export async function addTask(input: TaskInput, opts: { silent?: boolean } = {})
     return null;
   }
   const row = makeTask(clean);
-  const saved = await createRow('tasks', row);
+  const saved = await createRow('tasks', row, { quiet: opts.silent });
   if (saved && !opts.silent) toast('업무를 등록했어요');
   return saved;
 }
@@ -151,9 +151,14 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSav
   }
   // 다음 회차를 먼저 저장해야 완료 업무가 참조(FK)할 수 있다
   // 이미 있으면(다른 기기가 먼저 완료했거나, 앞서 만들어 두고 고친 것) 덮어쓰지 않고 그대로 잇는다
-  if (spawned && !(await createRow('tasks', spawned, { derived: true }))) {
-    await tidyNext(id, spawned.id);
-    return false;
+  // 번호는 저장된 결과의 것을 쓴다(다른 기기에서 그 번호를 이미 지웠으면 새 번호로 만들어진다)
+  if (spawned) {
+    const next = await createRow('tasks', spawned, { derived: true });
+    if (!next) {
+      await tidyNext(id, spawned.id);
+      return false;
+    }
+    spawned = next;
   }
   const ok = await patchRow(
     'tasks',

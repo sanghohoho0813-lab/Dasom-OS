@@ -116,10 +116,8 @@ export async function initData(r: Repository): Promise<void> {
     }
   } catch (e) {
     if (handleAuth(e)) return;
-    const lost = e instanceof NetworkError;
-    if (lost) markReached(false);
-    // 끊김의 기본 문구는 '저장하지 못했어요'라 여기서는 맞지 않는다
-    useData.setState({ status: 'error', error: lost ? '인터넷 연결이 불안정해요. 연결되면 자동으로 다시 불러와요.' : e instanceof Error ? e.message : '데이터를 불러오지 못했어요.' });
+    if (e instanceof NetworkError) markReached(false);
+    useData.setState({ status: 'error', error: e instanceof Error ? e.message : '데이터를 불러오지 못했어요.' });
   } finally {
     readings.delete(reading);
   }
@@ -298,11 +296,13 @@ class RowGoneError extends Error {
   }
 }
 
-function failToast(e: unknown) {
+/** quiet: 부르는 쪽이 끊김을 직접 알린다(빠른 추가의 `다시 저장`) */
+function failToast(e: unknown, quiet = false) {
   if (handleAuth(e)) return;
   if (e instanceof NetworkError) {
     markReached(false);
     unsure = true;
+    if (quiet) return;
   }
   if (e instanceof ConflictError) {
     toast('다른 기기에서 먼저 바뀐 내용이 있어 최신 상태로 불러왔어요.', { tone: 'error' });
@@ -332,8 +332,9 @@ export const isUnsent = (id: Id): boolean => unsent.has(id);
 /**
  * 새 항목 등록.
  * derived: 앱이 정한 번호(deriveId)로 만드는 항목. 누가 먼저 만들었든 같은 일이므로, 이미 있으면 그것을 그대로 쓴다.
+ * 돌려준 항목의 번호는 input과 다를 수 있다(그 번호가 이미 다른 글이거나 지워졌을 때).
  */
-export async function createRow<T extends TableName>(table: T, input: RowByTable[T], opts: { derived?: boolean } = {}): Promise<RowByTable[T] | null> {
+export async function createRow<T extends TableName>(table: T, input: RowByTable[T], opts: { derived?: boolean; quiet?: boolean } = {}): Promise<RowByTable[T] | null> {
   let row = input;
   for (let n = 1; ; n++) {
     const { id } = row;
@@ -354,7 +355,7 @@ export async function createRow<T extends TableName>(table: T, input: RowByTable
         setRows(table, (rows) => rows.filter((r) => r.id !== id));
       }
       if (!taken) {
-        failToast(e);
+        failToast(e, opts.quiet);
         return null;
       }
       // 이미 있는 번호이고, 이 화면이 보낸 그대로가 아니다 → 어떤 경우에도 덮어쓰지 않는다

@@ -92,7 +92,7 @@ function DraftRescue() {
     const space = draftSpace();
     if (!space) return;
     const rows = (k: DraftHit['kind']) => useData.getState()[k] as { id: string; deleted_at: string | null }[];
-    announceUnsaved(space);
+    announceUnsaved(space, false);
     let hit = interruptedDraft(space);
     // 저장은 됐는데 응답을 받기 전에 화면이 사라진 것은 남은 내용이 아니다
     while (hit && isAlreadySaved(rows(hit.kind), hit.draft, hit.id)) {

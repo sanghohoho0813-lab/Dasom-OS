@@ -7,23 +7,20 @@
  * 스스로 다시 보내지는 않는다. 다시 연결되면 한 번 더 알린다.
  */
 import { addTask } from './actions';
-import { dropDraft, isAlreadySaved, readDrafts, type Draft } from './drafts';
+import { dropDraft, readDrafts, type Draft } from './drafts';
 import { draftSpace, onNextSync, useData } from './store';
 import { dismissToast, toast } from './toast';
 import type { Id } from './types';
-
-/** 저장하지 못해 입력칸으로 돌려준 것. 사용자가 보고 있으므로 따로 알리지 않는다 */
-export const inInput = new Set<Id>();
 
 /** 저장하지 못한 것들(먼저 적은 것부터). 저장 중인 것은 목록에 이미 보이므로 뺀다 */
 export function unsavedQuickAdds(space: string): Draft[] {
   const rows = useData.getState().tasks;
   const out: Draft[] = [];
   for (const d of readDrafts(space, 'task-quick').reverse()) {
-    if (isAlreadySaved(rows, d)) {
-      // 화면에 보이는 것 중 저장이 끝난 것만 지운다(서버가 준 시각이 있음). 저장 중인 것은 끝날 때 지운다
-      if (!sending.has(d.uid)) dropDraft(space, 'task-quick', undefined, d.uid);
-    } else if (!sending.has(d.uid) && !inInput.has(d.uid)) out.push(d);
+    if (sending.has(d.uid)) continue;
+    // 같은 번호의 업무가 있으면 실은 저장된 것이다(그 뒤에 제목을 고쳤더라도). 새로 적은 글은 늘 새 번호를 쓴다
+    if (rows.some((r) => r.id === d.uid)) dropDraft(space, 'task-quick', undefined, d.uid);
+    else out.push(d);
   }
   return out;
 }

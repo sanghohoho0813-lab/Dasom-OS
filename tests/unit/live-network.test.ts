@@ -158,8 +158,12 @@ describe('고치기(update)', () => {
     server.always = null;
     const again = (await settle(repo.update('tasks', t.id, { status: 'done', completed_at: '2026-02-01T00:00:09.000Z' }, 1))) as Task;
     expect(again).toMatchObject({ status: 'done', version: 2 });
-    // 한쪽만 적혀 있으면(완료 ↔ 되돌림) 같은 것이 아니다
-    expect(await settle(repo.update('tasks', t.id, { status: 'done', completed_at: null }, 1))).toBeInstanceOf(ConflictError);
+
+    // 한쪽만 적혀 있으면(완료 ↔ 되돌림) 같은 것이 아니다 → 이미 됐다고 하지 않고 실제로 바꾼다
+    server.always = 'lost-response';
+    await settle(repo.update('tasks', t.id, { completed_at: '2026-02-02T00:00:00.000Z' }, 2));
+    server.always = null;
+    expect(await settle(repo.update('tasks', t.id, { completed_at: null }, 2))).toMatchObject({ completed_at: null, version: 4 });
   });
 
   it('정말 다른 기기가 먼저 바꿨으면 충돌로 알린다', async () => {
@@ -168,6 +172,32 @@ describe('고치기(update)', () => {
     server.rows.set(t.id, { ...server.rows.get(t.id)!, title: '다른 기기', version: 2 });
     expect(await settle(repo.update('tasks', t.id, { title: '내 것' }, 1))).toBeInstanceOf(ConflictError);
     expect(server.rows.get(t.id)!.title).toBe('다른 기기');
+  });
+
+  it('답을 잃은 수정이 들어가 있을 때 이어서 다른 칸을 바꾸면, 다른 기기의 변경이 아니므로 그대로 이어 저장한다', async () => {
+    const t = task();
+    await settle(repo.insert('tasks', t));
+    server.always = 'lost-response';
+    expect(await settle(repo.update('tasks', t.id, { priority: 'high' }, 1))).toBeInstanceOf(NetworkError);
+    server.always = null;
+    expect(await settle(repo.update('tasks', t.id, { title: '이어서 고침' }, 1))).toMatchObject({ title: '이어서 고침', priority: 'high', version: 3 });
+
+    // 답을 잃은 것이 삭제였으면 이어 고치지 않는다(지워진 업무를 완료했다고 하지 않게)
+    const d = task();
+    await settle(repo.insert('tasks', d));
+    server.always = 'lost-response';
+    await settle(repo.update('tasks', d.id, { deleted_at: '2026-02-01T00:00:00.000Z' }, 1));
+    server.always = null;
+    expect(await settle(repo.update('tasks', d.id, { status: 'done' }, 1))).toBeInstanceOf(ConflictError);
+    expect(server.rows.get(d.id)).toMatchObject({ status: 'todo', version: 2 });
+
+    // 답을 잃은 것이 들어가지 않았고 다른 기기가 바꾼 것이면 충돌로 알린다
+    server.always = 'unreachable';
+    await settle(repo.update('tasks', t.id, { memo: '닿지 못한 메모' }, 3));
+    server.always = null;
+    server.rows.set(t.id, { ...server.rows.get(t.id)!, title: '다른 기기 제목', version: 4 });
+    expect(await settle(repo.update('tasks', t.id, { title: '내 제목' }, 3))).toBeInstanceOf(ConflictError);
+    expect(server.rows.get(t.id)!.title).toBe('다른 기기 제목');
   });
 
   it('답을 잃은 적이 없으면, 다른 기기가 같은 값으로 바꾼 것을 내 저장으로 보지 않는다(그 기기의 다른 변경을 가리지 않게)', async () => {
@@ -188,6 +218,9 @@ describe('고치기(update)', () => {
   it('내 값과 같아도 그 뒤에 더 바뀌었으면(버전 차이 2 이상) 충돌로 본다', async () => {
     const t = task();
     await settle(repo.insert('tasks', t));
+    server.always = 'unreachable';
+    await settle(repo.update('tasks', t.id, { title: '내 것' }, 1)); // 답을 잃은 적이 있어도
+    server.always = null;
     server.rows.set(t.id, { ...server.rows.get(t.id)!, title: '내 것', memo: '다른 기기 메모', version: 3 });
     expect(await settle(repo.update('tasks', t.id, { title: '내 것' }, 1))).toBeInstanceOf(ConflictError);
   });

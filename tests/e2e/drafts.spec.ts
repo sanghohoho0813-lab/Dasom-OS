@@ -438,6 +438,25 @@ test('연락처: 다른 창에서 바꾼 전화번호를 되돌리지 않고, �
   await expect(field(page, '메모')).toHaveValue('이 창에서 적은 메모에 길게 덧붙임');
   await save(page);
   await expect(field(page, '이름')).toHaveCount(0);
+
+  // 쓰다가 다른 화면에 다녀와도 그대로, 닫은 뒤 다른 화면에서 이어 쓰기를 눌러도 되살아난다
+  await pick(page, '시험 담당 갑');
+  await field(page, '역할').fill('쓰다 만 역할');
+  const back = page.url();
+  await page.locator('a[href="/tasks"]:visible').first().click();
+  await expect(page).toHaveURL(/\/tasks/);
+  await page.goBack();
+  await expect(page).toHaveURL(back);
+  await expect(field(page, '역할')).toHaveValue('쓰다 만 역할');
+  await box(page).getByRole('button', { name: '닫기' }).click();
+  await page.locator('a[href="/tasks"]:visible').first().click();
+  await expect(page).toHaveURL(/\/tasks/);
+  await resumeToast(page).getByTestId('toast-action').click();
+  await expect(field(page, '역할')).toHaveValue('쓰다 만 역할');
+  await expect(field(page, '역할')).toBeInViewport();
+  await save(page);
+  await expect(field(page, '이름')).toHaveCount(0);
+
   // 바꾼 것이 없으면 다른 연락처로 옮겨도 묻지 않는다
   await pick(page, '시험 담당 갑');
   await pick(page, '시험 담당 을');

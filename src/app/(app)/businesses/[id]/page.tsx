@@ -3,7 +3,7 @@
  * 사업체 상세 — 이름·상태·다음 핵심 업무를 먼저, 나머지는 탭으로 단계적 노출
  */
 import Link from 'next/link';
-import { Suspense, useMemo, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
@@ -38,7 +38,8 @@ import {
   isCorpNamePending,
 } from '@/lib/domain';
 import { useSubmitOnce, useToday } from '@/lib/hooks';
-import { useData } from '@/lib/store';
+import { newId } from '@/lib/factory';
+import { draftSpace, useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
 import type { Business, Contact, Id, Milestone, MilestoneStatus } from '@/lib/types';
 import { BizIcon, StatusPill } from '@/components/biz/visual';
@@ -243,36 +244,66 @@ const contactForm = (c?: Contact): ContactForm => ({ name: c?.name ?? '', role: 
 
 /** 연락처 입력 한 벌. 고칠 때는 연 시점의 값을 기억해 바꾼 칸만 저장한다(다른 편집 시트와 같은 충돌 규칙, D52) */
 interface ContactEdit {
+  /** 고칠 연락처. 새 연락처면 없다 */
   id?: Id;
+  /** 새 연락처의 번호. 저장에 실패해 고쳐 다시 눌러도 하나만 생기게(D59) */
+  newRowId: Id;
   start: ContactForm;
   form: ContactForm;
   session?: ReturnType<typeof createEditSession<'contacts'>>;
 }
+const isDirty = (e: ContactEdit) => Object.keys(changedFields(e.start, e.form)).length > 0;
+/** 쓰던 연락처. 탭이나 화면을 옮겼다가 돌아와도 그대로 있게 한다(이 창에서만) */
+const keptContacts = new Map<string, ContactEdit>();
 
 function Contacts({ biz }: { biz: Business }) {
+  const router = useRouter();
   const contacts = useData((s) => s.contacts);
   const list = alive(contacts).filter((c) => c.business_id === biz.id);
-  const [edit, setEdit] = useState<ContactEdit | null>(null);
-  const [submit, saving] = useSubmitOnce();
-  const shown = useRef(edit);
-  shown.current = edit;
+  const place = `${draftSpace()}:${biz.id}`;
+  const [edit, setEditState] = useState<ContactEdit | null>(() => keptContacts.get(place) ?? null);
+  const setEdit = (next: ContactEdit | null) => {
+    if (next && isDirty(next)) keptContacts.set(place, next);
+    else keptContacts.delete(place);
+    setEditState(next);
+  };
+  const [saving, setSaving] = useState(false);
+  const shown = useRef<{ edit: ContactEdit | null; swap: (e: ContactEdit | null) => void } | null>(null);
   /** 바꿔 열거나 닫을 때, 쓰던 것이 있으면 `이어 쓰기`로 되돌릴 수 있게 한다 */
   const swap = (next: ContactEdit | null) => {
     if (saving) return; // 저장하는 중에는 그대로 둔다(곧 닫힌다)
-    const was = shown.current;
     setEdit(next);
-    if (was && Object.keys(changedFields(was.start, was.form)).length) showResumeToast('저장하지 않고 닫았어요', 8000, () => swap(was));
+    if (!edit || !isDirty(edit)) return;
+    showResumeToast('저장하지 않고 닫았어요', 8000, () => {
+      if (shown.current) return shown.current.swap(edit);
+      // 그사이 다른 탭·화면으로 옮겼다: 연락처가 있는 화면으로 돌아가 연다
+      keptContacts.set(place, edit);
+      router.push(`/businesses/${biz.id}#contacts`);
+    });
   };
+  useEffect(() => {
+    shown.current = { edit, swap };
+    return () => {
+      shown.current = null;
+    };
+  });
   const open = (c?: Contact) => {
     if (c && edit?.id === c.id) return; // 고치고 있는 것을 다시 눌러도 쓰던 글을 지우지 않는다
-    swap({ id: c?.id, start: contactForm(c), form: contactForm(c), session: c && createEditSession('contacts', c) });
+    swap({ id: c?.id, newRowId: newId(), start: contactForm(c), form: contactForm(c), session: c && createEditSession('contacts', c) });
+  };
+  const save = async ({ id, newRowId, form, session }: ContactEdit) => {
+    if (saving) return;
+    setSaving(true);
+    const ok = id && session ? await session.submit(form, (patch, editor) => updateContact(id, patch, editor)) : await addContact(biz.id, form, newRowId);
+    setSaving(false);
+    if (ok) setEdit(null);
   };
   const set = (k: keyof ContactForm) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const v = e.target.value;
-    setEdit((cur) => cur && { ...cur, form: { ...cur.form, [k]: v } });
+    if (edit) setEdit({ ...edit, form: { ...edit.form, [k]: v } });
   };
   return (
-    <section aria-label="연락처" data-testid="contacts">
+    <section id="contacts" aria-label="연락처" className="scroll-mt-28" data-testid="contacts">
       <SectionTitle
         action={
           !edit && (
@@ -322,15 +353,10 @@ function Contacts({ biz }: { biz: Business }) {
             className="grid gap-2 py-3 sm:grid-cols-2"
             onSubmit={(e) => {
               e.preventDefault();
-              const { id, form, session } = edit;
-              void submit(
-                JSON.stringify([id, form]),
-                (rowId) => (id && session ? session.submit(form, (patch, editor) => updateContact(id, patch, editor)) : addContact(biz.id, form, rowId)),
-                () => setEdit((cur) => (cur && cur.id === id ? null : cur)),
-              );
+              void save(edit);
             }}
           >
-            <TextInput readOnly={saving} aria-label="이름" autoFocus value={edit.form.name} onChange={set('name')} placeholder="이름" maxLength={60} />
+            <TextInput readOnly={saving} aria-label="이름" autoFocus={!isDirty(edit)} value={edit.form.name} onChange={set('name')} placeholder="이름" maxLength={60} />
             <TextInput readOnly={saving} aria-label="역할" value={edit.form.role} onChange={set('role')} placeholder="역할 (예: 담당 세무사)" maxLength={60} />
             <TextInput readOnly={saving} aria-label="전화" type="tel" inputMode="tel" value={edit.form.phone} onChange={set('phone')} placeholder="전화번호" maxLength={40} />
             <TextInput readOnly={saving} aria-label="이메일" type="email" inputMode="email" value={edit.form.email} onChange={set('email')} placeholder="이메일" maxLength={200} />

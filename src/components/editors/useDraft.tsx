@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { changedFields } from '@/lib/domain';
 import { newId } from '@/lib/factory';
 import { dropDraft, foldEdits, isAlreadySaved, pickKnown, putDraft, readDrafts, type Draft, type SheetKind } from '@/lib/drafts';
+import { unsavedQuickAdds } from '@/lib/quickAdds';
 import { draftSpace, isUnsent, useData } from '@/lib/store';
 import { dismissToast, toast } from '@/lib/toast';
 import type { Id } from '@/lib/types';
@@ -94,8 +95,8 @@ export function useDraft<F extends object>(opts: {
   const [found, setFound] = useState<Draft[]>(() => {
     if (!space) return [];
     // 빠른 추가에서 저장하지 못한 업무도 새 업무 시트에서 이어 쓸 수 있다
-    const quick = kind === 'tasks' && !id ? readDrafts(space, 'task-quick') : [];
-    return [...readDrafts(space, kind, id), ...quick].filter((d) => !isAlreadySaved(rows(), d, id));
+    const quick = kind === 'tasks' && !id ? unsavedQuickAdds(space) : [];
+    return [...readDrafts(space, kind, id).filter((d) => !isAlreadySaved(rows(), d, id)), ...quick];
   });
   const forget = (u: Id) => {
     if (!space) return;

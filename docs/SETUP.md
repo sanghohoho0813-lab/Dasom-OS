@@ -158,4 +158,4 @@ DASOM_PRESET_DEMO=        # 비워 두면 DEMO 화면에는 실제 이름을 숨
    - 허용 안 된 계정 차단 → 첫 등록(5곳·법인명 미정·AX 새 창·예시 0건) → 업무(개인·사업체·수정·회신 대기·완료/되돌리기) → 일정 → 이름·설립 단계 변경 유지 → PC↔모바일 동기화 → 같은 칸/다른 칸 동시 수정 → RLS(남의 기록 읽기·쓰기 거부).
    - 기본값: `LIVE_URL=http://localhost:3300`, `LIVE_DB_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres` (`tests/live/env.ts`).
 6. `supabase/verify_golive.sql`도 이 DB에서 실행해 볼 수 있다.
-7. 연결 끊김 시험(`tests/live/network.spec.ts`, 7차): 끊김 중 화면·입력 유지와 자동 복귀, 응답만 사라졌을 때 한 건만 저장, 로그인 만료 뒤 이어 쓰기, 인증 서버에 닿지 못할 때의 안내를 확인한다. 위 5번 명령에 함께 포함된다.
+7. 연결 끊김 시험(`tests/live/network.spec.ts`, 7차): 끊김 중 화면·입력 유지와 자동 복귀, 응답만 사라졌을 때 한 건만 저장, 로그인 만료 뒤 이어 쓰기, 인증 서버에 닿지 못할 때의 안내를 확인한다. 위 5번 명령에 함께 포함된다. 오래 걸리면 `.test` 계정을 하나 더 만들어(`allowed_users`·`ALLOWED_EMAILS`에도 추가) `LIVE_EMAIL=owner2@example.test`로 파일을 나눠 동시에 돌릴 수 있다. 계정마다 기록이 따로라 섞이지 않는다.

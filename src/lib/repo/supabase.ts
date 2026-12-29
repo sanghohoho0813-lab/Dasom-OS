@@ -9,7 +9,7 @@
  *   이미 반영되어 있으면 성공으로 본다(같은 업무가 두 번 생기거나 '다른 기기에서 바뀜'으로 잘못 알리지 않게).
  */
 import { isAuthRetryableFetchError, type PostgrestError, type SupabaseClient } from '@supabase/supabase-js';
-import { createSentLog, differing, strip } from './compare';
+import { createSentLog, differing, strip, type Body } from './compare';
 import { AuthRequiredError, ConflictError, NetworkError, RepoError, type Repository } from './types';
 import type { DataSnapshot, Id, Profile, RowByTable, TableName } from '../types';
 
@@ -19,6 +19,7 @@ const PAGE = 1000;
 const RETRY_DELAYS_MS = [500, 1500];
 const RETRY_BUDGET_MS = 12_000;
 
+const LOAD_OFFLINE = '인터넷 연결을 확인한 뒤 다시 시도해 주세요.';
 const SAVE_OFFLINE = '인터넷 연결이 불안정해 저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
 
 interface Result<T> {
@@ -58,7 +59,7 @@ async function fetchAll(client: SupabaseClient, table: TableName, fail: Fail) {
       .order('created_at', { ascending: true })
       .order('id', { ascending: true })
       .range(from, from + PAGE - 1);
-    if (res.error) throw await fail(res, '데이터를 불러오지 못했어요.', '인터넷 연결을 확인한 뒤 다시 시도해 주세요.');
+    if (res.error) throw await fail(res, '데이터를 불러오지 못했어요.', LOAD_OFFLINE);
     rows.push(...(res.data ?? []));
     if (!res.data || res.data.length < PAGE) break;
   }
@@ -98,23 +99,28 @@ export function createSupabaseRepo(client: SupabaseClient): Repository {
     send<RowByTable[T]>(() => client.from(table).select('*').eq('id', id).maybeSingle() as unknown as PromiseLike<Result<RowByTable[T]>>);
 
   const sent = createSentLog();
-  /** 답을 받지 못한 수정: 항목 → 그때 보낸 버전. '이미 반영됨'은 여기에 있을 때만 인정한다(다른 기기의 같은 변경과 구분) */
-  const lostUpdates = new Map<string, number>();
+  /** 답을 받지 못한 수정: 항목 → 그때의 버전과 보낸 내용들. '이미 반영됨'은 여기에 있을 때만 인정한다(다른 기기의 같은 변경과 구분) */
+  const lostUpdates = new Map<string, { version: number; bodies: Body[] }>();
+
+  const lostAt = (key: string, version: number): Body[] => {
+    const l = lostUpdates.get(key);
+    return l?.version === version ? l.bodies : [];
+  };
 
   const repo: Repository = {
     mode: 'live',
     async load() {
       // 서버의 최종 확인은 접근 보호(proxy)와 RLS가 한다. 여기서는 이 기기의 로그인만 보고 왕복을 줄인다.
-      await requireSession('인터넷 연결을 확인한 뒤 다시 시도해 주세요.');
+      await requireSession(LOAD_OFFLINE);
       const [lists, profileRes] = await Promise.all([
         Promise.all(TABLES.map((t) => fetchAll(client, t, fail))),
         client.from('profiles').select('*').maybeSingle(),
       ]);
-      if (profileRes.error) throw await fail(profileRes, '프로필을 불러오지 못했어요.', '인터넷 연결을 확인한 뒤 다시 시도해 주세요.');
+      if (profileRes.error) throw await fail(profileRes, '프로필을 불러오지 못했어요.', LOAD_OFFLINE);
       let profile = profileRes.data as Profile | null;
       if (!profile) {
         const ins = await client.from('profiles').insert({ display_name: '', preferences: {} }).select('*').single();
-        if (ins.error) throw await fail(ins, '프로필을 만들지 못했어요.');
+        if (ins.error) throw await fail(ins, '프로필을 만들지 못했어요.', LOAD_OFFLINE);
         profile = ins.data as Profile;
       }
       const snap = { profile } as DataSnapshot;
@@ -150,10 +156,9 @@ export function createSupabaseRepo(client: SupabaseClient): Repository {
       const key = `${table}:${id}`;
       const res = await send<RowByTable[T][]>(
         () => client.from(table).update(body).eq('id', id).eq('version', expectedVersion).select('*') as unknown as PromiseLike<Result<RowByTable[T][]>>,
-        () => lostUpdates.set(key, expectedVersion),
+        () => lostUpdates.set(key, { version: expectedVersion, bodies: [...lostAt(key, expectedVersion), body] }),
       );
       if (res.error) throw await fail(res, '저장하지 못했어요.');
-      const lost = lostUpdates.get(key) === expectedVersion;
       if (res.data?.length) {
         lostUpdates.delete(key);
         return res.data[0];
@@ -161,9 +166,14 @@ export function createSupabaseRepo(client: SupabaseClient): Repository {
       // 바뀐 행이 없음: 다른 기기가 먼저 바꿨거나, 앞서 보낸 같은 저장이 이미 반영됐는데 응답만 못 받은 것
       const cur = await readRow(table, id);
       if (isTransient(cur)) throw await fail(cur, '저장하지 못했어요.');
-      if (lost && cur.data && cur.data.version === expectedVersion + 1 && Object.keys(differing(body, cur.data)).length === 0) {
+      const now = cur.data;
+      if (now?.version === expectedVersion + 1 && lostAt(key, expectedVersion).some((b) => Object.keys(differing(b, now)).length === 0)) {
+        // 바꾼 것은 답을 잃은 내 저장이다. 이번 것이 그와 다르면 이어서 저장한다('다른 기기에서 바뀜'이라고 하지 않는다)
         lostUpdates.delete(key);
-        return cur.data;
+        const rest = differing(body, now) as Partial<RowByTable[T]>;
+        if (!Object.keys(rest).length) return now;
+        // 들어간 것이 삭제였으면, 지워진 항목을 고치고 '저장했어요'라고 하지 않는다
+        if (!now.deleted_at || 'deleted_at' in rest) return repo.update(table, id, rest, now.version);
       }
       throw new ConflictError();
     },
