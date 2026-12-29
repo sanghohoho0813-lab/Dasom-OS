@@ -15,7 +15,7 @@ import {
   sortBusinesses,
 } from './domain';
 import { deriveId, makeBusiness, makeContact, makeEvent, makeLink, makeMilestone, makeNote, makeTask } from './factory';
-import { CONFLICT_TEXT, createRow, onNextSync, patchRow, purgeRow, refreshData, saveProfile, useData, type EditorSave } from './store';
+import { CONFLICT_TEXT, confirmRow, createRow, onNextSync, patchRow, purgeRow, refreshData, saveProfile, useData, type EditorSave } from './store';
 import { toast } from './toast';
 import { planPresetRegistration, type PresetChoice } from './onboard';
 import { nameKey, type PresetBusiness } from './preset';
@@ -170,7 +170,7 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSav
   if (spawned) {
     const next = await createRow('tasks', spawned, { derived: true });
     if (!next) {
-      await tidyNext(id, spawned.id);
+      await tidyNext(id, spawned.id, true);
       return false;
     }
     spawned = next;
@@ -188,7 +188,7 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSav
     own,
   );
   if (!ok) {
-    if (spawned) await tidyNext(id, spawned.id);
+    if (spawned) await tidyNext(id, spawned.id, true);
     if (!editor && own.conflict) {
       if (!spawned) await refreshData({ fresh: true });
       const now = state().tasks.find((x) => x.id === id);
@@ -210,16 +210,18 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSav
  * 응답을 못 받은 것과 저장되지 않은 것은 다르다. 서버에는 완료로 들어갔는데 다음 회차를 지우면 반복이 끊기므로,
  * 서버 내용을 다시 읽어 '완료되지 않은 것'이 확실할 때만 지운다. 지금 읽을 수 없으면 다시 연결됐을 때 한다.
  */
-async function tidyNext(taskId: Id, nextId: Id) {
-  const run = async () => {
+async function tidyNext(taskId: Id, nextId: Id, completingNow = false) {
+  const later = () => onNextSync(() => void run(false));
+  const run = async (own: boolean) => {
+    // 그사이 다시 완료하는 중이면 그 완료가 이 회차를 쓸 수 있다. 끝난 뒤에 본다
+    if (!(await confirmRow(taskId)) || (!own && completing.has(taskId))) return later();
     const t = state().tasks.find((x) => x.id === taskId);
     const next = state().tasks.find((x) => x.id === nextId);
     // 업무가 영구 삭제되어 확인할 수 없으면 다른 기기가 만든 회차일 수 있으므로 지우지 않는다
     if (!t || !next || next.version > 1 || (t.status === 'done' && t.spawned_task_id === nextId)) return;
-    await purgeRow('tasks', nextId, { silent: true });
+    if (!(await purgeRow('tasks', nextId, { silent: true }))) later(); // 치우다가 또 끊김
   };
-  if (await refreshData({ fresh: true })) await run();
-  else onNextSync(() => void (completing.has(taskId) || run()));
+  await run(completingNow);
 }
 
 export async function reopenTask(id: Id, status: TaskStatus = 'todo', extra: Partial<Task> = {}, editor?: EditorSave): Promise<boolean> {
@@ -237,15 +239,21 @@ async function reopenTaskOnce(id: Id, status: TaskStatus, extra: Partial<Task>, 
   const t = state().tasks.find((x) => x.id === id);
   if (!t) return false;
   const ok = await patchRow('tasks', id, { ...statusPatch(t, status), ...extra, spawned_task_id: null }, editor);
-  if (!ok) return false;
+  if (!ok) {
+    // 답만 잃고 서버에는 풀린 것일 수 있다. 그러면 이어 둔 다음 회차를 치운다(그대로 완료면 두고)
+    // 기다린다: 정리하는 사이에 다시 완료하면 그 완료가 이은 회차를 지울 수 있다(recur-fuzz)
+    if (t.spawned_task_id) await tidyNext(id, t.spawned_task_id);
+    return false;
+  }
   // 완료로 자동 생성된 다음 회차가 아직 손대지 않은 상태면 함께 정리
   if (t.spawned_task_id) {
     const sp = state().tasks.find((x) => x.id === t.spawned_task_id);
     if (sp && !sp.deleted_at && sp.status === 'todo' && sp.version <= 1) {
       // 다른 기기가 그사이 고친 회차면 지우지 않고 둔다(버전이 다르면 저장하지 않음)
       const own = { conflict: false };
-      await patchRow('tasks', sp.id, { deleted_at: nowIso() }, own);
+      const cleared = await patchRow('tasks', sp.id, { deleted_at: nowIso() }, own);
       if (own.conflict) void refreshData({ fresh: true });
+      else if (!cleared) await tidyNext(id, sp.id);
     }
   }
   return true;

@@ -173,6 +173,20 @@ function keepWritten(snap: DataSnapshot, written: ReadonlySet<string>): DataSnap
   if (written.has('profile') || sameRow(cur.profile, snap.profile)) snap.profile = cur.profile;
   return snap;
 }
+/** 마지막으로 읽은 것 중, 읽는 동안 써서 화면의 값을 그대로 둔 항목들(서버에서 읽은 값이 아니다) */
+let kept: ReadonlySet<string> = new Set();
+
+/**
+ * 이 항목을 서버에서 다시 읽어, 화면의 값이 서버에 있는 그대로인지 확인한다.
+ * 못 읽었거나 그사이 이 항목을 계속 쓰고 있으면 false. 덮어쓰기·지우기를 정하기 전에 쓴다(D71).
+ */
+export async function confirmRow(id: Id): Promise<boolean> {
+  for (let n = 0; n < 3; n++) {
+    if (!(await refreshData({ fresh: true }))) return false;
+    if (!kept.has(id) && !queues.has(id)) return true;
+  }
+  return false;
+}
 /** 읽는 동안의 쓰기가 끊겨 서버에 들어갔는지 모름 → 한 번 더 읽어 맞춘다 */
 let unsure = false;
 /** 다음에 서버 내용을 제대로 읽었을 때 한 번 실행할 일 */
@@ -196,6 +210,7 @@ export function refreshData(opts: { fresh?: boolean } = {}): Promise<boolean> {
       reading = startReading();
       unsure = false;
       const snap = keepWritten(await repo!.load(), reading);
+      kept = reading;
       useData.setState({ ...snap, status: 'ready', error: null, lastSyncedAt: new Date().toISOString() });
       markReached(true);
       ok = true;
@@ -393,7 +408,10 @@ export async function patchRow<T extends TableName>(table: T, id: Id, patch: Par
   const own = { conflict: false };
   if (await savePatch(table, id, patch, own)) return true;
   if (!before || !own.conflict) return false;
-  await refreshData({ fresh: true });
+  if (!(await confirmRow(id))) {
+    failToast(null); // '이미 그렇게 되어 있다'도 '다른 칸이다'도 알 수 없다
+    return false;
+  }
   const now = getRow(table, id);
   if (now && !Object.keys(changedFields(now, patch)).length) return true; // 이미 그렇게 되어 있다
   if (now && !touched(before, now, patch)) return savePatch(table, id, patch); // 또 겹치면 알리고 멈춘다
