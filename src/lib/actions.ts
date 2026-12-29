@@ -12,9 +12,10 @@ import {
   nextRecurringDue,
   noteToTaskTitle,
   safeUrl,
+  sortBusinesses,
 } from './domain';
 import { deriveId, makeBusiness, makeContact, makeEvent, makeLink, makeMilestone, makeNote, makeTask } from './factory';
-import { createRow, onNextSync, patchRow, purgeRow, refreshData, saveProfile, useData, type EditorSave } from './store';
+import { CONFLICT_TEXT, createRow, onNextSync, patchRow, purgeRow, refreshData, saveProfile, useData, type EditorSave } from './store';
 import { toast } from './toast';
 import { planPresetRegistration, type PresetChoice } from './onboard';
 import { nameKey, type PresetBusiness } from './preset';
@@ -134,7 +135,7 @@ export async function completeTask(id: Id, extra: Partial<Task> = {}, editor?: E
   }
 }
 
-async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSave): Promise<boolean> {
+async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSave, retry = true): Promise<boolean> {
   const t = state().tasks.find((x) => x.id === id);
   if (!t || t.status === 'done') return false;
   const merged = { ...t, ...extra };
@@ -166,6 +167,8 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSav
     }
     spawned = next;
   }
+  // 반복 업무는 다음 회차를 마감일·제목으로 만들므로, 다른 기기가 먼저 고쳤으면 최신 내용으로 처음부터 다시 한다(아래)
+  const own = editor ?? (spawned ? { conflict: false } : undefined);
   const ok = await patchRow(
     'tasks',
     id,
@@ -174,10 +177,16 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSav
       ...statusPatch(t, 'done'),
       spawned_task_id: spawned?.id ?? null,
     },
-    editor,
+    own,
   );
   if (!ok) {
     if (spawned) await tidyNext(id, spawned.id);
+    if (!editor && own?.conflict) {
+      const now = state().tasks.find((x) => x.id === id);
+      if (now?.status === 'done') toast('다른 기기에서 이미 완료한 업무예요.', { tone: 'info' });
+      else if (retry && now && !now.deleted_at) return completeTaskOnce(id, extra, undefined, false);
+      else toast(CONFLICT_TEXT, { tone: 'error' });
+    }
     return false;
   }
   // 이미 있던 다음 회차를 이은 것이면 그사이 마감일을 지웠을 수 있다
@@ -260,7 +269,12 @@ export async function softDelete(table: TableName, id: Id, opts: { silent?: bool
 
 export async function restore(table: TableName, id: Id): Promise<boolean> {
   const ok = await patchRow(table, id, { deleted_at: null } as Partial<RowByTable[typeof table]>);
-  if (ok) toast('복구했어요');
+  if (ok) {
+    // 연락처·링크·단계는 사업체 화면에만 보인다. 그 사업체가 휴지통에 있으면 복구해도 보이지 않는다
+    const row = (state()[table] as { id: Id; business_id?: Id | null }[]).find((r) => r.id === id);
+    const hidden = (table === 'contacts' || table === 'links' || table === 'milestones') && !!state().businesses.find((b) => b.id === row?.business_id)?.deleted_at;
+    toast(hidden ? '복구했어요 · 사업체도 복구해야 보여요' : '복구했어요');
+  }
   return ok;
 }
 
@@ -524,11 +538,20 @@ export async function updateBusiness(id: Id, patch: Partial<Business>, editor?: 
       return false;
     }
   }
-  return patchRow('businesses', id, clean, editor);
+  const before = state().businesses.find((b) => b.id === id)?.status;
+  const ok = await patchRow('businesses', id, clean, editor);
+  // 보관하면 홈·메뉴·목록에서 사라지므로 어디 있는지 알린다. 되돌리면 전 상태(운영 중·설립 준비)로
+  if (ok && clean.status === 'inactive' && before && before !== 'inactive') {
+    toast("보관했어요 · 사업체 화면의 '보관됨'에 있어요", {
+      action: { label: '되돌리기', onClick: () => void patchRow('businesses', id, { status: before }) },
+    });
+  }
+  return ok;
 }
 
 export async function moveBusiness(id: Id, dir: -1 | 1): Promise<void> {
-  const list = [...state().businesses.filter((b) => !b.deleted_at)].sort((a, b) => a.sort_order - b.sort_order);
+  // 화면에 보이는 목록에서 자리를 바꾼다. 보관한 사업체를 끼워 세면 눌러도 움직이지 않는다
+  const list = sortBusinesses(state().businesses.filter((b) => !b.deleted_at && b.status !== 'inactive'));
   const i = list.findIndex((b) => b.id === id);
   const j = i + dir;
   if (i < 0 || j < 0 || j >= list.length) return;

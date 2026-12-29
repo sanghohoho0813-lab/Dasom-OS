@@ -140,12 +140,15 @@ function NotesInner() {
   const [limit, setLimit] = useState(PAGE_SIZE);
 
   const bizList = useFilterBusinesses(filter);
-  const list = useMemo(() => {
-    let l = alive(notes).filter((n) => matchesOwner(n, filter));
+  const matched = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    if (needle) l = l.filter((n) => n.body.toLowerCase().includes(needle));
-    return l.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated_at.localeCompare(a.updated_at));
-  }, [notes, filter, q]);
+    return alive(notes)
+      .filter((n) => !needle || n.body.toLowerCase().includes(needle))
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated_at.localeCompare(a.updated_at));
+  }, [notes, q]);
+  const list = useMemo(() => matched.filter((n) => matchesOwner(n, filter)), [matched, filter]);
+  /** 검색한 메모가 다른 구분에만 있는 건수 */
+  const outside = q.trim() && !list.length ? matched.length : 0;
 
   return (
     <div data-testid="notes-page">
@@ -184,7 +187,18 @@ function NotesInner() {
       <div className="mt-4">
         {list.length === 0 ? (
           <Card className="px-4">
-            <EmptyState icon={NotebookPen} title={q ? `'${q}' 메모가 없어요` : '메모가 없어요'} description={q ? undefined : '위 입력칸에 바로 적어 보세요.'} />
+            <EmptyState
+              icon={NotebookPen}
+              title={outside ? `다른 구분에 ${outside}건 있어요` : q ? `'${q}' 메모가 없어요` : '메모가 없어요'}
+              description={outside ? `지금 고른 구분에는 '${q}' 검색 결과가 없어요` : q ? undefined : '위 입력칸에 바로 적어 보세요.'}
+              action={
+                outside ? (
+                  <Button variant="soft" onClick={() => setFilter('all')} data-testid="search-elsewhere">
+                    전체에서 보기
+                  </Button>
+                ) : undefined
+              }
+            />
           </Card>
         ) : (
           <>

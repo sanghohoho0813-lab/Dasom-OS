@@ -62,7 +62,7 @@ class FlakyServer implements Repository {
     this.updates += 1;
     if (this.down || this.failUpdate-- > 0) throw new NetworkError();
     const cur = this.rows[t].get(id);
-    if (!cur || cur.version !== expected) throw new ConflictError();
+    if (!cur || cur.version !== expected) throw new ConflictError((cur ?? null) as RowByTable[TableName] | null);
     const next = { ...cur, ...(patch as object), version: cur.version + 1 };
     this.rows[t].set(id, next);
     if (this.loseUpdate-- > 0) throw new NetworkError();
@@ -355,9 +355,8 @@ describe('다른 기기가 다음 회차를 이미 지웠을 때(완료 → 되�
     };
     vi.useFakeTimers({ now: Date.parse('2026-03-05T03:00:00Z'), toFake: ['Date'] });
     elsewhere(3);
-    expect(await completeTask(t.id)).toBe(false); // 버전이 달라 거절되고 최신을 읽는다
     const live = () => onServer('tasks').filter((x) => !x.deleted_at && x.id !== t.id);
-    expect(live()).toHaveLength(0); // 먼저 만들어 둔 회차를 정리했다
+    // 버전이 달라 거절되면 먼저 만들어 둔 회차를 정리하고, 최신 내용으로 다시 완료한다(D69: 누른 완료를 버리지 않는다)
     expect(await completeTask(t.id)).toBe(true);
     expect(live()).toHaveLength(1);
     expect(onServer('tasks').find((x) => x.id === t.id)!.spawned_task_id).toBe(live()[0].id);

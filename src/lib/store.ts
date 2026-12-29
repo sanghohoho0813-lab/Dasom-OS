@@ -296,6 +296,9 @@ class RowGoneError extends Error {
   }
 }
 
+/** 누른 것이 저장되지 않았다는 것까지 알린다(전에는 '불러왔어요'만 있어 완료·삭제가 된 줄 알 수 있었다, D69) */
+export const CONFLICT_TEXT = '다른 기기에서 먼저 바꿔서 방금 한 것은 저장하지 못했어요. 최신 내용을 불러왔으니 다시 확인해 주세요.';
+
 /** quiet: 부르는 쪽이 끊김을 직접 알린다(빠른 추가의 `다시 저장`) */
 function failToast(e: unknown, quiet = false) {
   if (handleAuth(e)) return;
@@ -305,7 +308,7 @@ function failToast(e: unknown, quiet = false) {
     if (quiet) return;
   }
   if (e instanceof ConflictError) {
-    toast('다른 기기에서 먼저 바뀐 내용이 있어 최신 상태로 불러왔어요.', { tone: 'error' });
+    toast(CONFLICT_TEXT, { tone: 'error' });
     void refreshData({ fresh: true });
     return;
   }
@@ -372,6 +375,12 @@ export async function createRow<T extends TableName>(table: T, input: RowByTable
   }
 }
 
+/** 이 기기가 보던 뒤로(before) 다른 기기가 patch와 같은 칸을 바꿨거나 항목을 지웠는지·되살렸는지 */
+function touched(before: object, now: object, patch: object): boolean {
+  const pick = (o: object) => Object.fromEntries([...Object.keys(patch), 'deleted_at'].map((k) => [k, (o as Record<string, unknown>)[k]]));
+  return Object.keys(changedFields(pick(before), pick(now))).length > 0;
+}
+
 export async function patchRow<T extends TableName>(
   table: T,
   id: Id,
@@ -388,7 +397,15 @@ export async function patchRow<T extends TableName>(
     await enqueue(id, async () => {
       const latest = getRow(table, id);
       if (!latest) throw new RowGoneError();
-      return getRepo().update(table, id, patch, latest.version);
+      try {
+        return await getRepo().update(table, id, patch, latest.version);
+      } catch (e) {
+        // 한 번 누르는 동작(완료·삭제·단계·순서): 다른 기기가 다른 칸만 바꿨으면 누른 것을 버리지 않고 그 위에 저장한다(D69).
+        // 같은 칸을 바꿨거나 그사이 지웠으면 덮어쓰지 않는다. 편집 시트(editor)는 스스로 판단한다(useEditBase)
+        const now = e instanceof ConflictError && !editor ? (e.now as RowByTable[T] | null) : null;
+        if (!now || touched(before, now, patch)) throw e;
+        return getRepo().update(table, id, patch, now.version);
+      }
     }).then((saved) => place(table, saved));
     markReached(true);
     notifyChanged();

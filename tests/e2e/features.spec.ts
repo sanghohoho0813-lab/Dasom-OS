@@ -108,7 +108,9 @@ test('사업체 보관(비활성) → 기본 목록에서 숨김, 보관됨 목�
   await enterDemo(page, '/businesses');
   await page.getByTestId('biz-row').filter({ hasText: '화장품 신설법인' }).locator('a').first().click();
   await page.getByTestId('biz-edit').click();
-  await page.getByRole('button', { name: '보관하기' }).click();
+  await page.getByTestId('biz-status').getByRole('radio', { name: '보관' }).click();
+  await page.getByTestId('biz-save').click();
+  await expect(toastEl(page)).toContainText('보관했어요');
   await page.goto('/businesses');
   await expect(page.getByTestId('biz-row').filter({ hasText: '화장품 신설법인' })).toHaveCount(0);
   await page.getByTestId('biz-filter').getByRole('button', { name: /보관됨/ }).click();

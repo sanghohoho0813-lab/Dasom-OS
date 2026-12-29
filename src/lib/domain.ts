@@ -364,6 +364,8 @@ export function cleanText(v: unknown, max: number): string {
 export function safeUrl(v: unknown): string | null {
   const raw = String(v ?? '').trim();
   if (!raw) return null;
+  // '주소 설명'처럼 붙여 넣으면 엉뚱한 주소로 저장된다
+  if (/^([a-z][a-z0-9+.-]*:\/*)?[^/?#]*\s/i.test(raw)) return null;
   const withProto = /^[a-z][a-z0-9+.-]*:/i.test(raw) ? raw : `https://${raw}`;
   try {
     const u = new URL(withProto);
@@ -377,6 +379,8 @@ export function safeUrl(v: unknown): string | null {
   }
 }
 
+const MORE_IN_NOTE = '\n…(전체 내용은 원래 메모에 있어요)';
+
 /** 메모 첫 줄 → 업무 제목 */
 export function noteToTaskTitle(body: string): { title: string; memo: string | null } {
   const lines = body.split('\n').map((l) => l.trim());
@@ -385,7 +389,9 @@ export function noteToTaskTitle(body: string): { title: string; memo: string | n
   const first = lines[firstIdx];
   const title = first.length > 80 ? `${first.slice(0, 79)}…` : first;
   const rest = lines.slice(firstIdx + 1).join('\n').trim();
-  const memo = first.length > 80 ? body.trim() : rest || null;
+  const full = first.length > 80 ? body.trim() : rest || null;
+  // 메모는 업무의 메모 칸보다 길 수 있다. 원래 메모에 모두 남아 있으므로 잘라 옮기고 그렇다고 적는다
+  const memo = full && full.length > LIMITS.memo ? full.slice(0, LIMITS.memo - MORE_IN_NOTE.length) + MORE_IN_NOTE : full;
   return { title, memo };
 }
 

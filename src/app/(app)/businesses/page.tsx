@@ -21,7 +21,8 @@ export default function BusinessesPage() {
   const milestones = useData((s) => s.milestones);
   const tasks = useData((s) => s.tasks);
   const [filter, setFilter] = useState<Filter>('all');
-  const [reorder, setReorder] = useState(false);
+  const [reorderOn, setReorder] = useState(false);
+  const reorder = reorderOn && filter === 'all'; // 일부만 보는 동안에는 순서를 바꾸지 않는다
 
   const all = useMemo(() => sortBusinesses(alive(businesses)), [businesses]);
   const hasInactive = all.some((b) => b.status === 'inactive');

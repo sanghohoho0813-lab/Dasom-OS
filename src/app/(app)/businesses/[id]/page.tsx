@@ -350,8 +350,8 @@ function Contacts({ biz }: { biz: Business }) {
                   {c.memo && <span className="block truncate text-[0.8125rem] text-ink-3">{c.memo}</span>}
                 </span>
               </button>
-              {c.phone && (
-                <a href={`tel:${c.phone.replace(/[^0-9+]/g, '')}`} aria-label={`${c.name}에게 전화`} className="press grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2">
+              {c.phone && dialable(c.phone) && (
+                <a href={`tel:${dialable(c.phone)}`} aria-label={`${c.name}에게 전화`} className="press grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2">
                   <Phone size={19} aria-hidden="true" />
                 </a>
               )}
@@ -405,6 +405,9 @@ function Contacts({ biz }: { biz: Business }) {
   );
 }
 
+/** 걸 번호: 적힌 것 중 첫 번째 번호만. 내선·두 번째 번호까지 이어 붙이면 엉뚱한 곳으로 걸린다 */
+const dialable = (phone: string) => (phone.match(/\+?\d[\d\s().-]*/)?.[0] ?? '').replace(/[^0-9+]/g, '');
+
 const INFO_LABEL: [keyof Business['info'], string][] = [
   ['reg_no', '사업자등록번호'],
   ['corp_no', '법인등록번호'],
@@ -421,7 +424,7 @@ function BasicInfo({ biz }: { biz: Business }) {
     <section aria-label="기본 정보" data-testid="basic-info">
       <SectionTitle
         action={
-          <button type="button" onClick={() => ui.editBusiness(biz.id)} className="press inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
+          <button type="button" onClick={() => ui.editBusiness(biz.id, { info: true })} className="press inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
             <Pencil size={16} aria-hidden="true" />
             수정
           </button>
@@ -483,7 +486,7 @@ function NewCorpSummary({ biz, items }: { biz: Business; items: Milestone[] }) {
                 )}
                 aria-hidden="true"
               />
-              <span className={cx('mt-1.5 block truncate text-[0.8125rem]', m.id === prog.current?.id ? 'font-bold text-ink' : 'text-ink-3')}>
+              <span className={cx('relative mt-1.5 block truncate text-[0.8125rem]', m.id === prog.current?.id ? 'font-bold text-ink' : 'text-ink-3')}>
                 {m.title}
                 <span className="sr-only"> {MILESTONE_STATUS_LABEL[m.status]}</span>
               </span>

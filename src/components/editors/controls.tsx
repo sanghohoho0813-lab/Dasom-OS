@@ -110,7 +110,8 @@ export function OwnerPicker({
   compact?: boolean;
 }) {
   const businesses = useData((s) => s.businesses);
-  const list = sortBusinesses(alive(businesses).filter((b) => b.status !== 'inactive' || b.id === value.business_id));
+  // 지금 구분은 보관·휴지통에 있어도 보인다(아무것도 고르지 않은 것처럼 보이지 않게)
+  const list = sortBusinesses(businesses.filter((b) => b.id === value.business_id || (!b.deleted_at && b.status !== 'inactive')));
   const lid = useId();
   const row = useRevealSelected<HTMLDivElement>('[aria-checked=true]', `${value.business_id}:${value.scope}`);
   const isOn = (o: Owner) => (o.business_id ? value.business_id === o.business_id : !value.business_id && (value.scope ?? 'personal') === o.scope);
@@ -145,6 +146,7 @@ export function OwnerPicker({
             >
               <span className="h-2.5 w-2.5 rounded-full" style={{ background: on ? '#fff' : c.fg }} aria-hidden="true" />
               {b.short_name || b.name}
+              {b.deleted_at && ' · 휴지통'}
             </button>
           );
         })}

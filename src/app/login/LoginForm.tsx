@@ -58,7 +58,7 @@ export function LoginForm() {
         return;
       }
       setDemoCookie(false);
-      window.location.assign(safeNext);
+      window.location.replace(safeNext); // 뒤로 가기가 빈 로그인 화면으로 돌아오지 않게
     } catch {
       setError('서버에 연결하지 못했어요. 네트워크를 확인해 주세요.');
       setBusy(false);

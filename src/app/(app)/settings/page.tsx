@@ -205,9 +205,8 @@ export default function SettingsPage() {
     }
     try {
       if (isSupabaseConfigured()) {
-        const { error } = await getSupabase().auth.signOut();
-        // 서버에 닿지 못하면 위 요청은 이 기기의 로그인을 지우지 않는다 → 이 기기만이라도 확실히 로그아웃한다
-        if (error) await getSupabase().auth.signOut({ scope: 'local' });
+        // 이 기기만 로그아웃한다. 휴대폰에서 눌렀다고 쓰고 있던 PC까지 풀리지 않게(D69)
+        await getSupabase().auth.signOut({ scope: 'local' });
       }
     } finally {
       clearDrafts('live'); // 로그아웃한 기기에 쓰던 실제 기록을 남기지 않는다

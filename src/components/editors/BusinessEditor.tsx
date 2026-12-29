@@ -5,9 +5,9 @@
  * - 등록번호·설립일·대표자·세무사 등은 '확인된 정보만' 사용자가 입력 (앱이 만들지 않음)
  * - 비밀번호·인증서 정보 등 민감한 인증정보는 저장하지 않는다
  */
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Archive, ChevronDown, ShieldAlert, Trash2 } from 'lucide-react';
+import { ChevronDown, ShieldAlert, Trash2 } from 'lucide-react';
 import { addBusiness, softDelete, updateBusiness } from '@/lib/actions';
 import { STARTBIZ_URL } from '@/lib/domain';
 import { useSlow } from '@/lib/hooks';
@@ -45,12 +45,15 @@ function BusinessForm({
   biz,
   kindPreset,
   resume,
+  infoFirst,
   onDone,
   onDeleted,
 }: {
   biz?: Business;
   kindPreset?: BusinessKind;
   resume?: string;
+  /** 상세 화면의 '기본 정보 수정'에서 열었다: 그 칸을 펼치고 첫 칸으로 */
+  infoFirst?: boolean;
   onDone: (id?: string) => void;
   onDeleted: () => void;
 }) {
@@ -63,7 +66,7 @@ function BusinessForm({
   const [color, setColor] = useState(biz?.color ?? 'violet');
   const [axUrl, setAxUrl] = useState(biz?.external_ax_url ?? '');
   const [info, setInfo] = useState<BusinessInfo>(biz?.info ?? {});
-  const [showInfo, setShowInfo] = useState(() => !!biz && Object.values(biz.info ?? {}).some(Boolean));
+  const [showInfo, setShowInfo] = useState(() => infoFirst || (!!biz && Object.values(biz.info ?? {}).some(Boolean)));
   const [saving, setSaving] = useState(false);
   const statusTouched = useRef(editing);
   const slow = useSlow(saving);
@@ -97,6 +100,11 @@ function BusinessForm({
     resume,
     reopen: (uid) => (biz ? ui.editBusiness(biz.id, { resume: uid }) : ui.newBusiness(kindPreset, { resume: uid })),
   });
+
+  const infoRef = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    if (infoFirst) infoRef.current?.scrollIntoView({ block: 'start' });
+  }, [infoFirst]);
 
   const save = async () => {
     if (saving || !name.trim()) return;
@@ -133,7 +141,7 @@ function BusinessForm({
           <Label htmlFor="biz-name">사업체 이름</Label>
           <TextInput
             id="biz-name"
-            data-autofocus
+            data-autofocus={infoFirst ? undefined : true}
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="예: OO 신설법인(가칭)"
@@ -253,18 +261,19 @@ function BusinessForm({
           <ChevronDown size={18} aria-hidden="true" />
         </button>
       ) : (
-        <fieldset className="space-y-4 rounded-2xl border border-line p-4">
+        <fieldset ref={infoRef} className="space-y-4 rounded-2xl border border-line p-4">
           <legend className="sr-only">기본 정보</legend>
           <p className="flex items-start gap-2 text-[0.875rem] text-ink-2">
             <ShieldAlert size={18} className="mt-0.5 shrink-0 text-warning" aria-hidden="true" />
             서류로 확인된 정보만 입력하세요. 계좌·인증서 비밀번호 같은 인증정보는 저장하지 마세요.
           </p>
           <div className="grid gap-4 sm:grid-cols-2">
-            {INFO_FIELDS.map((f) => (
+            {INFO_FIELDS.map((f, i) => (
               <div key={f.key}>
                 <Label htmlFor={`biz-info-${f.key}`}>{f.label}</Label>
                 <TextInput
                   id={`biz-info-${f.key}`}
+                  data-autofocus={infoFirst && i === 0 ? true : undefined}
                   type={f.type ?? 'text'}
                   max={f.type === 'date' ? MAX_DATE : undefined}
                   value={info[f.key] ?? ''}
@@ -297,19 +306,6 @@ function BusinessForm({
       <div className={SHEET_FOOTER}>
         {editing && (
           <>
-            {biz!.status !== 'inactive' && (
-              <Button
-                variant="outline"
-                icon={Archive}
-                aria-label="보관하기"
-                className="px-4"
-                onClick={async () => {
-                  if (await updateBusiness(biz!.id, { status: 'inactive' })) onDone();
-                }}
-              >
-                <span className="hidden sm:inline">보관</span>
-              </Button>
-            )}
             <Button
               variant="danger"
               icon={Trash2}
@@ -364,6 +360,7 @@ export function BusinessEditor() {
           biz={biz}
           kindPreset={st.preset?.kind}
           resume={st.resume}
+          infoFirst={st.info}
           onDone={(newId) => {
             if (newId) after.current = () => router.push(`/businesses/${newId}`);
             ui.closeBusiness();

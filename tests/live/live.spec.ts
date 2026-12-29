@@ -366,3 +366,67 @@ test('이름을 저장하는 사이 더 적은 글자는 그대로 남음', asyn
   await name.press('Enter');
   await expect(name).toHaveValue(original || '다솜');
 });
+
+test('두 기기가 사업체 기본 정보의 다른 칸을 채우면 모두 남음(D69)', async ({ page, browser }) => {
+  await loginOwner(page);
+  await page.goto('/businesses');
+  await page.getByTestId('biz-row').first().locator('a').first().click();
+  await expect(page.getByTestId('business-detail')).toBeVisible();
+  const pc = await desktop(browser);
+  await pc.page.goto(page.url());
+  const open = (p: Page) => p.getByTestId('basic-info').getByRole('button', { name: '수정' }).click();
+  await open(page);
+  await open(pc.page);
+  await pc.page.locator('#biz-info-tax_accountant').fill('시험 세무사');
+  await pc.page.getByTestId('biz-save').click();
+  await expect(pc.page.getByTestId('basic-info')).toContainText('시험 세무사');
+  await page.locator('#biz-info-address').fill('시험 주소 12');
+  await page.getByTestId('biz-save').click();
+  await expect(page.getByTestId('business-form')).toHaveCount(0);
+  await expect(page.getByTestId('basic-info')).toContainText('시험 주소 12');
+  await expect(page.getByTestId('basic-info')).toContainText('시험 세무사');
+  await pc.page.reload();
+  await expect(pc.page.getByTestId('basic-info')).toContainText('시험 주소 12');
+  await expect(pc.page.getByTestId('basic-info')).toContainText('시험 세무사');
+  await pc.ctx.close();
+});
+
+test('다른 기기가 먼저 고친 업무도 완료·삭제 한 번이면 됨(고친 내용도 남음), 휴대폰 로그아웃은 PC를 풀지 않음(D69)', async ({ page, browser }) => {
+  await loginOwner(page);
+  await page.goto('/tasks');
+  for (const t of ['두 기기 완료 시험', '두 기기 삭제 시험']) {
+    await page.getByTestId('fab').click();
+    await page.getByTestId('task-title').fill(t);
+    await page.getByTestId('task-save').click();
+    await expect(page.getByTestId('task-row').filter({ hasText: t })).toBeVisible();
+  }
+  const row = (p: Page, t: string) => p.getByTestId('task-row').filter({ hasText: t });
+  const pc = await desktop(browser);
+  await pc.page.goto('/tasks');
+  for (const t of ['두 기기 완료 시험', '두 기기 삭제 시험']) {
+    await row(pc.page, t).getByTestId('task-open').click();
+    await pc.page.getByTestId('task-editor').getByRole('radio', { name: '중요', exact: true }).click();
+    await pc.page.getByTestId('task-save').click();
+    await expect(row(pc.page, t)).toContainText('중요');
+  }
+  // 휴대폰은 아직 모른다
+  await expect(row(page, '두 기기 완료 시험')).not.toContainText('중요');
+  await row(page, '두 기기 완료 시험').getByTestId('task-check').click();
+  await expect(toast(page)).toContainText('완료했어요');
+  await row(page, '두 기기 삭제 시험').getByTestId('task-open').click();
+  await page.getByTestId('task-delete').click();
+  await expect(page.getByTestId('toast').filter({ hasText: '업무를 삭제했어요' })).toBeVisible();
+  await pc.page.goto('/tasks?status=done');
+  await row(pc.page, '두 기기 완료 시험').getByTestId('task-open').click();
+  await expect(pc.page.getByTestId('task-editor').getByRole('radio', { name: '중요', exact: true })).toHaveAttribute('aria-checked', 'true');
+  await pc.page.goto('/settings/trash');
+  await expect(pc.page.getByTestId('trash-item').filter({ hasText: '두 기기 삭제 시험' })).toBeVisible();
+  // 휴대폰에서 로그아웃
+  await page.goto('/settings');
+  await page.getByTestId('sign-out').click();
+  await expect(page).toHaveURL(/\/login/);
+  await pc.page.goto('/tasks');
+  await expect(pc.page.locator('main#main')).toBeVisible();
+  await expect(pc.page).toHaveURL(/\/tasks/);
+  await pc.ctx.close();
+});

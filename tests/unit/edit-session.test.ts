@@ -8,12 +8,12 @@ vi.stubGlobal('window', { setTimeout: () => 0, location: { assign: () => undefin
 vi.stubGlobal('BroadcastChannel', undefined);
 
 import { createEditSession } from '@/components/editors/useEditBase';
-import { completeTask, updateTask } from '@/lib/actions';
-import { makeTask } from '@/lib/factory';
+import { completeTask, reopenTask, softDelete, updateBusiness, updateTask } from '@/lib/actions';
+import { makeBusiness, makeTask } from '@/lib/factory';
 import { ConflictError, type Repository } from '@/lib/repo/types';
-import { initData, refreshData, useData } from '@/lib/store';
+import { CONFLICT_TEXT, initData, refreshData, useData } from '@/lib/store';
 import { useToasts } from '@/lib/toast';
-import type { DataSnapshot, Id, RowByTable, TableName, Task } from '@/lib/types';
+import type { Business, DataSnapshot, Id, RowByTable, TableName, Task } from '@/lib/types';
 
 class FakeServer implements Repository {
   mode = 'live' as const;
@@ -21,10 +21,12 @@ class FakeServer implements Repository {
   updates: { patch: Partial<Task>; expected: number }[] = [];
   onUpdate: (() => void) | null = null;
 
+  businesses: Business[] = [];
+
   async load(): Promise<DataSnapshot> {
     return {
       profile: { user_id: null, display_name: '', preferences: {}, version: 1, updated_at: null },
-      businesses: [],
+      businesses: this.businesses.map((b) => ({ ...b })),
       milestones: [],
       contacts: [],
       links: [],
@@ -40,7 +42,7 @@ class FakeServer implements Repository {
     this.updates.push({ patch: { ...(patch as Partial<Task>) }, expected });
     this.onUpdate?.();
     const cur = this.tasks.get(id)!;
-    if (cur.version !== expected) throw new ConflictError();
+    if (cur.version !== expected) throw new ConflictError(cur as unknown as RowByTable[TableName]);
     const next = { ...cur, ...(patch as Partial<Task>), version: cur.version + 1 };
     this.tasks.set(id, next);
     return next as unknown as RowByTable[T];
@@ -59,7 +61,7 @@ class FakeServer implements Repository {
 let server: FakeServer;
 let task: Task;
 const messages = () => useToasts.getState().items.map((t) => t.message);
-const GENERIC = '다른 기기에서 먼저 바뀐 내용이 있어 최신 상태로 불러왔어요.';
+const GENERIC = CONFLICT_TEXT;
 const local = () => useData.getState().tasks.find((t) => t.id === task.id)!;
 const save = (patch: Partial<Task>, editor: { conflict: boolean }) => updateTask(task.id, patch, editor);
 
@@ -105,7 +107,7 @@ describe('편집기 저장 충돌', () => {
   });
 
   it('충돌 표시는 그 저장에만: 같은 항목의 완료 체크는 일반 안내를 받는다', async () => {
-    server.changeElsewhere(task.id, { title: '다른 기기 제목' });
+    server.changeElsewhere(task.id, { status: 'doing' });
     const ok = await completeTask(task.id);
     expect(ok).toBe(false);
     expect(messages()).toContain(GENERIC);
@@ -113,7 +115,7 @@ describe('편집기 저장 충돌', () => {
 
   it('편집기 저장이 충돌하는 동안 완료 체크가 함께 실패해도 둘 다 제 안내를 받는다', async () => {
     const session = createEditSession('tasks', local());
-    server.changeElsewhere(task.id, { title: '다른 기기 제목' });
+    server.changeElsewhere(task.id, { title: '다른 기기 제목', status: 'doing' });
     const [edit, done] = await Promise.all([session.submit({ title: '내 제목', memo: null }, save), completeTask(task.id)]);
     expect(edit).toBe(false);
     expect(done).toBe(false);
@@ -215,5 +217,102 @@ describe('편집기 저장 충돌', () => {
     const ok = await session.submit({ title: '세금계산서 발행', memo: null }, save);
     expect(ok).toBe(true);
     expect(server.updates).toHaveLength(0);
+  });
+});
+
+describe('한 번 누르는 동작(D69): 다른 기기가 먼저 바꾼 것을 아직 모를 때', () => {
+  it('다른 칸을 바꿨으면 누른 것도, 다른 기기의 것도 남는다(완료·되돌리기·삭제)', async () => {
+    server.changeElsewhere(task.id, { memo: '다른 기기 메모', priority: 'high' });
+    expect(await completeTask(task.id)).toBe(true);
+    expect(server.tasks.get(task.id)).toMatchObject({ status: 'done', memo: '다른 기기 메모', priority: 'high' });
+    expect(local()).toMatchObject({ status: 'done', memo: '다른 기기 메모' }); // 화면도 최신
+    server.changeElsewhere(task.id, { title: '새 제목' });
+    expect(await reopenTask(task.id)).toBe(true);
+    server.changeElsewhere(task.id, { memo: null });
+    expect(await softDelete('tasks', task.id)).toBe(true);
+    expect(server.tasks.get(task.id)).toMatchObject({ status: 'todo', title: '새 제목', memo: null });
+    expect(server.tasks.get(task.id)!.deleted_at).toBeTruthy();
+    expect(messages()).not.toContain(GENERIC);
+  });
+
+  it('같은 칸을 바꿨거나 그사이 지웠으면 덮어쓰지 않고, 저장하지 못했다고 알린다', async () => {
+    server.changeElsewhere(task.id, { status: 'waiting', waiting_on: '세무사' });
+    expect(await completeTask(task.id)).toBe(false);
+    expect(server.tasks.get(task.id)).toMatchObject({ status: 'waiting', waiting_on: '세무사' });
+    expect(messages()).toEqual([GENERIC]);
+    await refreshData({ fresh: true });
+    server.changeElsewhere(task.id, { deleted_at: '2026-12-01T00:00:00.000Z' });
+    expect(await completeTask(task.id)).toBe(false);
+    expect(server.tasks.get(task.id)!.status).toBe('waiting');
+  });
+
+  it('반복 업무: 다른 기기가 마감일을 옮겼으면 옮긴 날짜로 다음 회차를 만든다', async () => {
+    const { todayKst, addDays } = await import('@/lib/dates');
+    const today = todayKst();
+    const weekly = { ...makeTask({ title: '주간 보고', due_on: today, recurrence: { freq: 'weekly', interval: 1 } }) };
+    server.tasks.set(weekly.id, weekly);
+    await refreshData({ fresh: true });
+    server.changeElsewhere(weekly.id, { due_on: addDays(today, 2), title: '주간 보고(팀)' });
+    expect(await completeTask(weekly.id)).toBe(true);
+    const next = useData.getState().tasks.filter((t) => t.id !== weekly.id && t.title.startsWith('주간 보고'));
+    expect(next.map((t) => [t.title, t.due_on])).toEqual([['주간 보고(팀)', addDays(today, 9)]]);
+    expect(server.tasks.get(weekly.id)).toMatchObject({ status: 'done', spawned_task_id: next[0].id });
+  });
+
+  it('반복 업무: 다른 기기가 이미 완료했으면 그렇다고 알린다', async () => {
+    const weekly = { ...makeTask({ title: '주간 보고', due_on: '2026-12-01', recurrence: { freq: 'weekly', interval: 1 } }) };
+    server.tasks.set(weekly.id, weekly);
+    await refreshData({ fresh: true });
+    server.changeElsewhere(weekly.id, { status: 'done' });
+    expect(await completeTask(weekly.id)).toBe(false);
+    expect(messages()).toEqual(['다른 기기에서 이미 완료한 업무예요.']);
+  });
+});
+
+describe('사업체 기본 정보(D69): 칸마다 따로 견준다', () => {
+  let biz: Business;
+  const mine = () => useData.getState().businesses.find((b) => b.id === biz.id)!;
+  const store = (patch: Partial<Business>) => {
+    server.businesses = server.businesses.map((b) => (b.id === biz.id ? { ...b, ...patch, version: b.version + 1 } : b));
+  };
+  const saveBiz = (patch: Partial<Business>, editor: { conflict: boolean }) => updateBusiness(biz.id, patch, editor);
+  beforeEach(async () => {
+    biz = makeBusiness({ name: '운영 사업체 A', kind: 'existing', info: { ceo: '홍길동' } });
+    server.businesses = [biz];
+    const base = server.update.bind(server);
+    server.update = async (t, id, patch, expected) => {
+      if (t !== 'businesses') return base(t, id, patch, expected);
+      const cur = server.businesses.find((b) => b.id === id)!;
+      if (cur.version !== expected) throw new ConflictError(cur);
+      store(patch as Partial<Business>);
+      return server.businesses.find((b) => b.id === id) as never;
+    };
+    await initData(server);
+  });
+
+  it('PC는 세무사·등록번호, 휴대폰은 주소: 한 번에 저장되고 모두 남는다', async () => {
+    const s = createEditSession('businesses', mine());
+    store({ info: { ceo: '홍길동', tax_accountant: '담당 세무사 가', reg_no: '000-00-00000' } });
+    expect(await s.submit({ name: biz.name, info: { ceo: '홍길동', address: '어딘가 12' } }, saveBiz)).toBe(true);
+    expect(server.businesses[0].info).toEqual({ ceo: '홍길동', tax_accountant: '담당 세무사 가', reg_no: '000-00-00000', address: '어딘가 12' });
+    expect(messages()).toEqual([]);
+  });
+
+  it('같은 칸이면 그 칸 이름으로 알리고, 한 번 더 저장하면 그 칸만 내 값으로', async () => {
+    const s = createEditSession('businesses', mine());
+    store({ info: { ceo: '홍길동', address: 'PC 주소', memo: 'PC 메모' } });
+    expect(await s.submit({ info: { ceo: '홍길동', address: '휴대폰 주소' } }, saveBiz)).toBe(false);
+    expect(messages().at(-1)).toContain("'주소'이(가) 먼저 바뀌었어요");
+    expect(await s.submit({ info: { ceo: '홍길동', address: '휴대폰 주소' } }, saveBiz)).toBe(true);
+    expect(server.businesses[0].info).toEqual({ ceo: '홍길동', address: '휴대폰 주소', memo: 'PC 메모' });
+  });
+
+  it('칸을 비우면 지워지고, 바꾼 것이 없으면 보내지 않는다', async () => {
+    const s = createEditSession('businesses', mine());
+    expect(await s.submit({ name: biz.name, info: { ceo: '홍길동' } }, saveBiz)).toBe(true);
+    expect(server.businesses[0].version).toBe(1);
+    expect(await s.submit({ name: biz.name, info: {} }, saveBiz)).toBe(true);
+    expect(server.businesses[0].version).toBe(2);
+    expect(server.businesses[0].info).toEqual({});
   });
 });

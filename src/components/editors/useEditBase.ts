@@ -34,7 +34,13 @@ const FIELD_LABEL: Record<string, string> = {
   icon: '아이콘',
   color: '색',
   external_ax_url: 'AX 시스템 주소',
-  info: '기본 정보',
+  'info.reg_no': '사업자등록번호',
+  'info.corp_no': '법인등록번호',
+  'info.founded_on': '설립일',
+  'info.ceo': '대표자',
+  'info.tax_accountant': '담당 세무사',
+  'info.address': '주소',
+  'info.memo': '메모',
   date: '날짜',
   all_day: '종일',
   start_time: '시작 시간',
@@ -45,6 +51,32 @@ const FIELD_LABEL: Record<string, string> = {
   phone: '전화번호',
   email: '이메일',
 };
+
+/**
+ * 사업체의 '기본 정보'는 여러 칸이 한 덩어리(info)로 저장된다. 덩어리째 견주면 한 기기에서 세무사, 다른 기기에서 주소를 적었을 때
+ * 나중에 저장한 쪽이 앞의 것을 지운다(D69). 그래서 견주는 동안은 칸마다 펼치고(info.address), 보낼 때 최신 내용 위에 바꾼 칸만 얹는다.
+ */
+const INFO = 'info.';
+const INFO_KEYS = Object.keys(FIELD_LABEL).filter((k) => k.startsWith(INFO));
+function spread<R extends object>(o: R): R {
+  const { info, ...rest } = o as { info?: Record<string, unknown> };
+  if (!info) return o;
+  for (const k of new Set([...INFO_KEYS, ...Object.keys(info).map((x) => INFO + x)])) (rest as Record<string, unknown>)[k] = info[k.slice(INFO.length)] || null;
+  return rest as R;
+}
+function gather<R extends object>(patch: Partial<R>, latest: R | undefined): Partial<R> {
+  const keys = Object.keys(patch).filter((k) => k.startsWith(INFO));
+  if (!keys.length) return patch;
+  const out = { ...patch } as Record<string, unknown>;
+  const info = { ...(latest as { info?: Record<string, unknown> } | undefined)?.info };
+  for (const k of keys) {
+    const name = k.slice(INFO.length);
+    if (out[k]) info[name] = out[k];
+    else delete info[name];
+    delete out[k];
+  }
+  return { ...out, info } as unknown as Partial<R>;
+}
 
 export type EditGuardResult<R> = { kind: 'save'; patch: Partial<R> } | { kind: 'unchanged' } | { kind: 'blocked' };
 
@@ -63,7 +95,7 @@ export type EditUpdate<R> = (patch: Partial<R>, editor: EditorSave) => Promise<b
  * - 저장 도중 편집기가 닫히면(dispose) 다시 저장하지 않고 false를 돌려준다.
  */
 export function createEditSession<T extends TableName>(table: T, row: RowByTable[T] | undefined) {
-  let base = row;
+  let base = row && spread(row);
   let alive = true;
   /**
    * 저장을 눌렀지만 실패한 값. 서버에는 도착했을 수 있으므로
@@ -71,7 +103,11 @@ export function createEditSession<T extends TableName>(table: T, row: RowByTable
    * - 그 칸은 원래 값으로 되돌려 저장해도 '바뀐 것 없음'이 아니다(서버에는 앞의 값이 들어가 있을 수 있다).
    */
   let tried: { patch: Partial<RowByTable[T]>; version: number }[] = [];
-  const latestRow = () => (useData.getState()[table] as RowByTable[T][]).find((r) => r.id === row?.id);
+  const storedRow = () => (useData.getState()[table] as RowByTable[T][]).find((r) => r.id === row?.id);
+  const latestRow = () => {
+    const r = storedRow();
+    return r && spread(r);
+  };
   const isMine = (k: string, latest: RowByTable[T]) =>
     tried.some(({ patch: p }) => k in p && !(k in changedFields(latest, { [k]: (p as Record<string, unknown>)[k] } as Partial<RowByTable[T]>)));
 
@@ -108,7 +144,8 @@ export function createEditSession<T extends TableName>(table: T, row: RowByTable
     return { kind: 'save', patch: mine };
   }
 
-  async function submit(payload: Partial<RowByTable[T]>, update: EditUpdate<RowByTable[T]>): Promise<boolean> {
+  async function submit(input: Partial<RowByTable[T]>, update: EditUpdate<RowByTable[T]>): Promise<boolean> {
+    const payload = spread(input);
     const g = guard(payload);
     if (g.kind === 'unchanged') return true;
     if (g.kind === 'blocked') return false;
@@ -125,7 +162,7 @@ export function createEditSession<T extends TableName>(table: T, row: RowByTable
   }
 
   async function send(patch: Partial<RowByTable[T]>, update: EditUpdate<RowByTable[T]>, editor: EditorSave = { conflict: false }): Promise<boolean> {
-    if (!(await update(patch, editor))) {
+    if (!(await update(gather(patch, storedRow()), editor))) {
       tried.push({ patch, version: latestRow()?.version ?? 0 });
       return false;
     }
@@ -140,7 +177,7 @@ export function createEditSession<T extends TableName>(table: T, row: RowByTable
    * 바로 덮어쓰지 않고 평소처럼 먼저 알린다. version 0은 최신 내용과 반드시 견주어 보라는 뜻이다.
    */
   function startFrom(from: Partial<RowByTable[T]>) {
-    if (base) base = { ...base, ...from, version: 0 };
+    if (base) base = { ...base, ...spread(from), version: 0 };
   }
 
   return {

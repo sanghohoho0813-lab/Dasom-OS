@@ -172,3 +172,23 @@ describe('짧은 일정 목록: 일정마다 가장 가까운 한 번(7차)', ()
     ]);
   });
 });
+
+describe('메모 → 업무: 긴 메모(D69)', () => {
+  it('업무 메모 한도(5,000자)를 넘으면 잘라 옮기고 그렇다고 적는다', () => {
+    const long = `제목\n${'가'.repeat(9000)}`;
+    const { title, memo } = noteToTaskTitle(long);
+    expect(title).toBe('제목');
+    expect(memo).toHaveLength(5000);
+    expect(memo).toMatch(/전체 내용은 원래 메모에 있어요\)$/);
+    expect(noteToTaskTitle(`제목\n${'가'.repeat(5000)}`).memo).toBe('가'.repeat(5000));
+    expect(noteToTaskTitle('가'.repeat(6000)).memo).toHaveLength(5000);
+  });
+});
+
+describe('링크 주소에 설명을 함께 붙여 넣었을 때(D69)', () => {
+  it('주소 자리에 띄어쓰기가 있으면 저장하지 않고, 경로의 띄어쓰기는 그대로 받는다', () => {
+    for (const bad of ['www.example.com 예시 사이트', 'https://www.example.com 예시', '예시 https://www.example.com']) expect(safeUrl(bad)).toBeNull();
+    expect(safeUrl('https://www.example.com/파일 이름.pdf')).toContain('https://www.example.com/');
+    expect(safeUrl(' www.example.com ')).toBe('https://www.example.com/');
+  });
+});

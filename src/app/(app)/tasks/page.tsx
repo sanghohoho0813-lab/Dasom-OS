@@ -72,12 +72,13 @@ function TasksInner() {
     );
   }, [businesses, tasks, biz]);
 
-  const base = useMemo(() => {
-    let list = alive(tasks).filter((t) => matchesOwner(t, owner));
+  /** 검색어에 맞는 업무 전체와, 그중 지금 고른 구분의 것 */
+  const matched = useMemo(() => {
+    const list = alive(tasks);
     const needle = q.trim().toLowerCase();
-    if (needle) list = list.filter((t) => t.title.toLowerCase().includes(needle) || (t.memo ?? '').toLowerCase().includes(needle) || (t.waiting_on ?? '').toLowerCase().includes(needle));
-    return list;
-  }, [tasks, owner, q]);
+    return needle ? list.filter((t) => t.title.toLowerCase().includes(needle) || (t.memo ?? '').toLowerCase().includes(needle) || (t.waiting_on ?? '').toLowerCase().includes(needle)) : list;
+  }, [tasks, q]);
+  const base = useMemo(() => matched.filter((t) => matchesOwner(t, owner)), [matched, owner]);
 
   const counts = useMemo(() => {
     const c: Record<StatusFilter, number> = { open: 0, todo: 0, doing: 0, waiting: 0, done: 0 };
@@ -111,6 +112,8 @@ function TasksInner() {
       : status !== 'done' && counts.done
         ? { status: 'done', label: '완료한' }
         : null;
+  /** 다른 구분(사업체·개인·공통)에만 있으면 없다고 하지 않고 전체에서 보여 준다 */
+  const outside = q.trim() && !base.length ? matched : [];
   const chips = useRevealSelected<HTMLDivElement>('[aria-pressed=true]', status);
 
   let body: React.ReactNode;
@@ -119,12 +122,16 @@ function TasksInner() {
       <Card className="px-4">
         <EmptyState
           icon={ClipboardCheck}
-          title={found ? `여기에는 없고, ${found.label} 업무에 ${counts[found.status]}건 있어요` : q ? `'${q}' 검색 결과가 없어요` : status === 'done' ? '완료한 업무가 아직 없어요' : status === 'waiting' ? '회신을 기다리는 업무가 없어요' : '할 업무가 없어요'}
-          description={found ? `'${q}' 검색` : q ? '다른 단어로 찾아보세요.' : status === 'done' ? undefined : '제목만 적어도 바로 저장돼요.'}
+          title={found ? `여기에는 없고, ${found.label} 업무에 ${counts[found.status]}건 있어요` : outside.length ? `다른 구분에 ${outside.length}건 있어요` : q ? `'${q}' 검색 결과가 없어요` : status === 'done' ? '완료한 업무가 아직 없어요' : status === 'waiting' ? '회신을 기다리는 업무가 없어요' : '할 업무가 없어요'}
+          description={found ? `'${q}' 검색` : outside.length ? `지금 고른 구분에는 '${q}' 검색 결과가 없어요` : q ? '다른 단어로 찾아보세요.' : status === 'done' ? undefined : '제목만 적어도 바로 저장돼요.'}
           action={
             found ? (
               <Button variant="soft" onClick={() => setParam({ status: found.status === 'open' ? null : found.status, filter: null })} data-testid="search-elsewhere">
                 {found.label} 업무 보기
+              </Button>
+            ) : outside.length ? (
+              <Button variant="soft" onClick={() => setParam({ biz: null, status: outside.some((t) => t.status !== 'done') ? null : 'done', filter: null })} data-testid="search-elsewhere">
+                전체에서 보기
               </Button>
             ) : !q && status !== 'done' ? (
               <Button variant="soft" onClick={() => ui.newTask(presetForNew)}>

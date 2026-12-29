@@ -18,7 +18,8 @@ interface UIState {
   task: EditorState<Task>;
   event: EditorState<CalEvent> & { date?: string };
   note: EditorState<Note>;
-  business: { open: boolean; id?: Id; preset?: { kind?: BusinessKind }; resume?: Id };
+  /** info: '기본 정보' 칸부터 보이게 연다 */
+  business: { open: boolean; id?: Id; preset?: { kind?: BusinessKind }; resume?: Id; info?: boolean };
   ai: { open: boolean; actionId?: AIActionId };
 }
 
@@ -47,7 +48,7 @@ export const ui = {
   editNote: (id: Id, o: OpenOpts = {}) => useUI.setState({ note: { open: true, id, ...o } }),
   closeNote: () => useUI.setState({ note: { open: false } }),
   newBusiness: (kind?: BusinessKind, o: OpenOpts = {}) => useUI.setState({ business: { open: true, preset: { kind }, ...o } }),
-  editBusiness: (id: Id, o: OpenOpts = {}) => useUI.setState({ business: { open: true, id, ...o } }),
+  editBusiness: (id: Id, o: OpenOpts & { info?: boolean } = {}) => useUI.setState({ business: { open: true, id, ...o } }),
   closeBusiness: () => useUI.setState({ business: { open: false } }),
   openAI: (actionId: AIActionId) => useUI.setState({ ai: { open: true, actionId } }),
   closeAI: () => useUI.setState({ ai: { open: false } }),
