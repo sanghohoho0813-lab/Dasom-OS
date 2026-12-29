@@ -37,6 +37,7 @@ import {
   STARTBIZ_URL,
   TASK_GROUP_LABEL,
   isCorpNamePending,
+  dialNumber,
 } from '@/lib/domain';
 import { useSubmitOnce, useToday } from '@/lib/hooks';
 import { newId } from '@/lib/factory';
@@ -350,8 +351,8 @@ function Contacts({ biz }: { biz: Business }) {
                   {c.memo && <span className="block truncate text-[0.8125rem] text-ink-3">{c.memo}</span>}
                 </span>
               </button>
-              {c.phone && dialable(c.phone) && (
-                <a href={`tel:${dialable(c.phone)}`} aria-label={`${c.name}에게 전화`} className="press grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2">
+              {c.phone && dialNumber(c.phone) && (
+                <a href={`tel:${dialNumber(c.phone)}`} aria-label={`${c.name}에게 전화`} className="press grid h-11 w-11 place-items-center rounded-full text-ink-2 hover:bg-surface-2">
                   <Phone size={19} aria-hidden="true" />
                 </a>
               )}
@@ -404,9 +405,6 @@ function Contacts({ biz }: { biz: Business }) {
     </section>
   );
 }
-
-/** 걸 번호: 적힌 것 중 첫 번째 번호만. 내선·두 번째 번호까지 이어 붙이면 엉뚱한 곳으로 걸린다 */
-const dialable = (phone: string) => (phone.match(/\+?\d[\d\s().-]*/)?.[0] ?? '').replace(/[^0-9+]/g, '');
 
 const INFO_LABEL: [keyof Business['info'], string][] = [
   ['reg_no', '사업자등록번호'],

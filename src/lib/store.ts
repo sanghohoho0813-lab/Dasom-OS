@@ -381,7 +381,27 @@ function touched(before: object, now: object, patch: object): boolean {
   return Object.keys(changedFields(pick(before), pick(now))).length > 0;
 }
 
-export async function patchRow<T extends TableName>(
+/**
+ * 고침을 저장한다.
+ * editor를 넘기면 버전 충돌을 부르는 쪽이 판단한다(편집 시트·완료).
+ * 넘기지 않으면 한 번 누르는 동작(삭제·단계·순서·보관)이다: 다른 기기가 다른 칸만 바꿨으면 누른 것을 버리지 않고 한 번 더 저장한다(D69).
+ * 반드시 최신 내용을 전부 읽은 뒤에 한다. 저장 줄 안에서 버전만 올려 다시 보내면 화면의 옛 내용이 새것처럼 되어, 뒤의 저장이 다른 기기의 것을 덮는다(D70).
+ */
+export async function patchRow<T extends TableName>(table: T, id: Id, patch: Partial<RowByTable[T]>, editor?: EditorSave): Promise<boolean> {
+  if (editor) return savePatch(table, id, patch, editor);
+  const before = getRow(table, id);
+  const own = { conflict: false };
+  if (await savePatch(table, id, patch, own)) return true;
+  if (!before || !own.conflict) return false;
+  await refreshData({ fresh: true });
+  const now = getRow(table, id);
+  if (now && !Object.keys(changedFields(now, patch)).length) return true; // 이미 그렇게 되어 있다
+  if (now && !touched(before, now, patch)) return savePatch(table, id, patch); // 또 겹치면 알리고 멈춘다
+  toast(CONFLICT_TEXT, { tone: 'error' });
+  return false;
+}
+
+async function savePatch<T extends TableName>(
   table: T,
   id: Id,
   patch: Partial<RowByTable[T]>,
@@ -397,15 +417,7 @@ export async function patchRow<T extends TableName>(
     await enqueue(id, async () => {
       const latest = getRow(table, id);
       if (!latest) throw new RowGoneError();
-      try {
-        return await getRepo().update(table, id, patch, latest.version);
-      } catch (e) {
-        // 한 번 누르는 동작(완료·삭제·단계·순서): 다른 기기가 다른 칸만 바꿨으면 누른 것을 버리지 않고 그 위에 저장한다(D69).
-        // 같은 칸을 바꿨거나 그사이 지웠으면 덮어쓰지 않는다. 편집 시트(editor)는 스스로 판단한다(useEditBase)
-        const now = e instanceof ConflictError && !editor ? (e.now as RowByTable[T] | null) : null;
-        if (!now || touched(before, now, patch)) throw e;
-        return getRepo().update(table, id, patch, now.version);
-      }
+      return getRepo().update(table, id, patch, latest.version);
     }).then((saved) => place(table, saved));
     markReached(true);
     notifyChanged();

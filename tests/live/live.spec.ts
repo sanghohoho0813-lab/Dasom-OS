@@ -430,3 +430,51 @@ test('다른 기기가 먼저 고친 업무도 완료·삭제 한 번이면 됨(
   await expect(pc.page).toHaveURL(/\/tasks/);
   await pc.ctx.close();
 });
+
+test('저장이 느린 사이에 이어서 저장해도 다른 기기가 적은 것이 남고, 방금 반복으로 바뀐 업무를 완료해도 반복이 이어짐(D70)', async ({ page, browser }) => {
+  await loginOwner(page);
+  await page.goto('/tasks');
+  await page.getByTestId('fab').click();
+  await page.getByTestId('task-title').fill('두 기기 반복 시험');
+  await page.getByTestId('task-save').click();
+  const row = (p: Page) => p.getByTestId('task-row').filter({ hasText: '두 기기 반복 시험' });
+  await expect(row(page)).toBeVisible();
+  const pc = await desktop(browser);
+  await pc.page.goto('/tasks');
+  await row(pc.page).getByTestId('task-open').click();
+  const more = pc.page.getByTestId('task-more');
+  if (await more.isVisible()) await more.click();
+  await pc.page.getByTestId('task-recurrence').getByRole('radio', { name: '매월' }).click();
+  await pc.page.getByTestId('task-save').click();
+  await expect(pc.page.getByTestId('task-editor')).toHaveCount(0);
+  await row(page).getByTestId('task-check').click();
+  await expect(page.getByTestId('toast').filter({ hasText: '다음 반복' })).toBeVisible();
+  await expect(row(page)).toHaveCount(1); // 다음 회차
+
+  // 순서 변경이 저장되는 사이에 기본 정보를 저장
+  await page.goto('/businesses');
+  const first = page.getByTestId('biz-row').first();
+  const name = (await first.getByRole('link').first().innerText()).split('\n')[0];
+  await pc.page.goto('/businesses');
+  await pc.page.getByTestId('biz-row').first().locator('a').first().click();
+  await pc.page.getByTestId('basic-info').getByRole('button', { name: '수정' }).click();
+  await pc.page.locator('#biz-info-memo').fill('PC에서 적은 메모');
+  await pc.page.getByTestId('biz-save').click();
+  await expect(pc.page.getByTestId('basic-info')).toContainText('PC에서 적은 메모');
+  await page.route(/\/rest\/v1\/businesses/, async (r) => {
+    await new Promise((z) => setTimeout(z, 700));
+    await r.continue();
+  });
+  await page.getByTestId('biz-reorder').click();
+  await page.getByRole('button', { name: `${name} 아래로` }).click();
+  await page.getByTestId('biz-reorder').click();
+  await page.getByTestId('biz-row').filter({ hasText: name }).locator('a').first().click();
+  await page.getByTestId('basic-info').getByRole('button', { name: '수정' }).click();
+  await page.locator('#biz-info-ceo').fill('시험 대표');
+  await page.getByTestId('biz-save').click();
+  await expect(page.getByTestId('business-form')).toHaveCount(0, { timeout: 20_000 });
+  await pc.page.reload();
+  await expect(pc.page.getByTestId('basic-info')).toContainText('시험 대표');
+  await expect(pc.page.getByTestId('basic-info')).toContainText('PC에서 적은 메모');
+  await pc.ctx.close();
+});

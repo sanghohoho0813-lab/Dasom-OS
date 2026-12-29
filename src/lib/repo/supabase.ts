@@ -176,7 +176,7 @@ export function createSupabaseRepo(client: SupabaseClient): Repository {
         // 들어간 것이 삭제였으면, 지워진 항목을 고치고 '저장했어요'라고 하지 않는다
         if (!now.deleted_at || 'deleted_at' in rest) return repo.update(table, id, rest, now.version);
       }
-      throw new ConflictError(now);
+      throw new ConflictError();
     },
 
     async remove(table: TableName, id: Id) {

@@ -424,7 +424,7 @@ test('옛 화면인 다른 기기에서 같은 반복 업무를 완료해도, �
   await expect(toastWith(pc, '완료')).toBeVisible();
   await page.unroute('**/rest/v1/tasks?select*');
   await rowOf(page, '두 기기의 반복 업무').getByTestId('task-check').click();
-  await expect(toastWith(page, '다른 기기에서 먼저 바뀐')).toBeVisible();
+  await expect(toastWith(page, '다른 기기에서 이미 완료한 업무예요')).toBeVisible();
   await page.reload();
   const next = rowOf(page, '두 기기의 반복 업무').and(page.locator('[data-status=todo]'));
   await expect(next).toHaveCount(1);
@@ -465,10 +465,9 @@ test('다른 기기에서 완료했다가 되돌린 반복 업무를 옛 화면�
   await pc.waitForTimeout(500); // 되돌리기가 서버에 모두 들어갈 때까지
 
   await rowOf(page, '되돌린 반복 업무').getByTestId('task-check').click();
-  await expect(toastWith(page, '다른 기기에서 먼저 바뀐')).toBeVisible();
-  await page.waitForTimeout(500);
-  await rowOf(page, '되돌린 반복 업무').getByTestId('task-check').click();
+  // 누른 완료를 버리지 않고 최신 내용으로 다시 한다(D69). 한 번이면 된다
   await expect(toastWith(page, '완료했어요')).toBeVisible();
+  await expect(toastWith(page, '저장하지 못했어요')).toHaveCount(0);
   await page.reload();
   await expect(rowOf(page, '되돌린 반복 업무').and(page.locator('[data-status=todo]'))).toHaveCount(1);
   await pc.context().close();

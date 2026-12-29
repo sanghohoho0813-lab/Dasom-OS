@@ -69,3 +69,15 @@ test('눕힌 폰: 상단이 한 줄(시계 포함)이고, 카메라 자리를 �
   await expect(page.getByTestId('task-editor')).toBeVisible();
   for (const id of ['task-title', 'overlay-close', 'task-save']) await inside(id);
 });
+
+test('태블릿 가로(1024) + 큰 글씨: 홈 요약의 이름이 잘리지 않음', async ({ page }, info) => {
+  test.skip(isMobileProject(info), 'PC 배치 확인');
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.addInitScript(() => localStorage.setItem('dasom:prefs:demo', JSON.stringify({ font: 'lg' })));
+  await enterDemo(page, '/');
+  await expect(page.locator('html')).toHaveAttribute('data-font', 'lg');
+  await expect(page.getByTestId('home-summary')).toContainText('이번 주 일정');
+  const cut = await page.getByTestId('home-summary').evaluate((nav) => [...nav.querySelectorAll('*')].filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible').map((e) => e.textContent));
+  expect(cut).toEqual([]);
+  await noHorizontalOverflow(page);
+});

@@ -162,7 +162,7 @@ export default function HomePage() {
         </div>
         {/* 첫 등록 전(서버, 사업체·기록 0)에는 0만 있는 요약 대신 등록 안내를 바로 보인다 */}
         {!(showOnboarding && d.openCount === 0 && d.week.length === 0) && (
-        <nav aria-label="오늘 요약" className="flex rounded-[22px] bg-surface p-1.5 lg:w-[380px] lg:shrink-0 xl:w-[460px]" data-testid="home-summary">
+        <nav aria-label="오늘 요약" className="flex rounded-[22px] bg-surface p-1.5 lg:w-[420px] lg:shrink-0 xl:w-[460px]" data-testid="home-summary">
           <Metric
             href="/tasks?filter=today"
             label="오늘 할 일"

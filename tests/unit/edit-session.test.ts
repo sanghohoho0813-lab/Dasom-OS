@@ -11,7 +11,7 @@ import { createEditSession } from '@/components/editors/useEditBase';
 import { completeTask, reopenTask, softDelete, updateBusiness, updateTask } from '@/lib/actions';
 import { makeBusiness, makeTask } from '@/lib/factory';
 import { ConflictError, type Repository } from '@/lib/repo/types';
-import { CONFLICT_TEXT, initData, refreshData, useData } from '@/lib/store';
+import { CONFLICT_TEXT, createRow, initData, patchRow, purgeRow, refreshData, useData } from '@/lib/store';
 import { useToasts } from '@/lib/toast';
 import type { Business, DataSnapshot, Id, RowByTable, TableName, Task } from '@/lib/types';
 
@@ -42,7 +42,7 @@ class FakeServer implements Repository {
     this.updates.push({ patch: { ...(patch as Partial<Task>) }, expected });
     this.onUpdate?.();
     const cur = this.tasks.get(id)!;
-    if (cur.version !== expected) throw new ConflictError(cur as unknown as RowByTable[TableName]);
+    if (cur.version !== expected) throw new ConflictError();
     const next = { ...cur, ...(patch as Partial<Task>), version: cur.version + 1 };
     this.tasks.set(id, next);
     return next as unknown as RowByTable[T];
@@ -244,6 +244,12 @@ describe('한 번 누르는 동작(D69): 다른 기기가 먼저 바꾼 것을 �
     server.changeElsewhere(task.id, { deleted_at: '2026-12-01T00:00:00.000Z' });
     expect(await completeTask(task.id)).toBe(false);
     expect(server.tasks.get(task.id)!.status).toBe('waiting');
+    await refreshData({ fresh: true });
+    server.changeElsewhere(task.id, { deleted_at: null });
+    await refreshData({ fresh: true });
+    server.changeElsewhere(task.id, { deleted_at: '2026-12-01T00:00:00.000Z' });
+    expect(await updateTask(task.id, { priority: 'high' })).toBe(false); // 휴지통에 있는 것을 고치고 '저장했어요'라고 하지 않는다
+    expect(server.tasks.get(task.id)!.priority).not.toBe('high');
   });
 
   it('반복 업무: 다른 기기가 마감일을 옮겼으면 옮긴 날짜로 다음 회차를 만든다', async () => {
@@ -257,6 +263,112 @@ describe('한 번 누르는 동작(D69): 다른 기기가 먼저 바꾼 것을 �
     const next = useData.getState().tasks.filter((t) => t.id !== weekly.id && t.title.startsWith('주간 보고'));
     expect(next.map((t) => [t.title, t.due_on])).toEqual([['주간 보고(팀)', addDays(today, 9)]]);
     expect(server.tasks.get(weekly.id)).toMatchObject({ status: 'done', spawned_task_id: next[0].id });
+  });
+
+  it('다른 기기가 방금 반복으로 바꾼 업무를 완료하면 다음 회차가 생긴다(반복이 끊기지 않게, D70)', async () => {
+    server.changeElsewhere(task.id, { due_on: '2026-12-01', recurrence: { freq: 'monthly', interval: 1, day: 1 } });
+    expect(await completeTask(task.id)).toBe(true);
+    const next = useData.getState().tasks.find((t) => t.id !== task.id)!;
+    expect(next).toMatchObject({ title: task.title, status: 'todo', recurrence: { freq: 'monthly' } });
+    expect(server.tasks.get(task.id)).toMatchObject({ status: 'done', spawned_task_id: next.id });
+    expect(messages()).not.toContain(GENERIC);
+  });
+
+  it('이어서 누른 것들: 앞의 것이 다른 기기의 변경 위에 저장돼도, 뒤의 것은 같은 칸이면 덮어쓰지 않는다(D70)', async () => {
+    server.changeElsewhere(task.id, { title: '다른 기기 제목' });
+    // 둘 다 다른 기기의 변경을 모르고 누름
+    const first = patchRow('tasks', task.id, { priority: 'high' });
+    const second = patchRow('tasks', task.id, { title: '내 제목' });
+    const third = patchRow('tasks', task.id, { memo: '내 메모' });
+    expect(await Promise.all([first, second, third])).toEqual([true, false, true]);
+    expect(server.tasks.get(task.id)).toMatchObject({ title: '다른 기기 제목', priority: 'high', memo: '내 메모' });
+    await refreshData({ fresh: true });
+    expect(local()).toMatchObject({ title: '다른 기기 제목', priority: 'high', memo: '내 메모' });
+  });
+
+  it('저장이 끝나면 화면은 서버가 돌려준 값이고, 같은 번호로 다시 만든 항목은 앞의 기록과 견주지 않는다', async () => {
+    const at = { sent: '2026-12-01T00:00:00.000Z', back: '2026-12-01T00:00:00+00:00' };
+    const update = server.update.bind(server);
+    server.update = async (t, id, patch, v) => ({ ...(await update(t, id, patch, v)), ...('completed_at' in patch ? { completed_at: at.back } : {}) });
+    server.changeElsewhere(task.id, { title: '다른 기기 제목' });
+    expect(await patchRow('tasks', task.id, { completed_at: at.sent })).toBe(true);
+    expect(local().completed_at).toBe(at.back);
+
+    await purgeRow('tasks', task.id);
+    server.insert = async (_t, row) => {
+      server.tasks.set(row.id, { ...(row as unknown as Task), version: 1 });
+      return { ...row, version: 1 };
+    };
+    await createRow('tasks', { ...task, version: 1 });
+    expect(await patchRow('tasks', task.id, { memo: '새 메모' })).toBe(true);
+    expect(messages()).toEqual([]);
+  });
+
+  it('완료를 저장하는 사이에 바로 풀면, 다른 기기의 변경과 겹쳐도 마지막에 누른 대로 남는다(D70)', async () => {
+    server.changeElsewhere(task.id, { memo: '다른 기기 메모' });
+    const [, undo] = await Promise.all([completeTask(task.id), reopenTask(task.id)]);
+    expect(undo).toBe(true);
+    expect(server.tasks.get(task.id)).toMatchObject({ status: 'todo', completed_at: null, memo: '다른 기기 메모' });
+    expect(local().status).toBe('todo');
+    expect(messages()).toEqual([]);
+    server.changeElsewhere(task.id, { memo: '또 바꾼 메모' });
+    expect(await completeTask(task.id)).toBe(true); // 그 뒤의 완료는 전처럼, 겹쳐도 이어서 저장된다
+    expect(server.tasks.get(task.id)).toMatchObject({ status: 'done', memo: '또 바꾼 메모' });
+  });
+
+  it('완료·풀기를 빠르게 번갈아 눌러도 마지막에 누른 대로 남는다(D70)', async () => {
+    await completeTask(task.id);
+    await Promise.all([reopenTask(task.id), completeTask(task.id), reopenTask(task.id)]);
+    expect(server.tasks.get(task.id)!.status).toBe('todo');
+    expect(local().status).toBe('todo');
+  });
+
+  it('두 기기가 똑같이 바꿨으면 저장하지 못했다고 하지 않는다(D70)', async () => {
+    server.changeElsewhere(task.id, { priority: 'high', memo: '다른 기기 메모' });
+    expect(await updateTask(task.id, { priority: 'high' })).toBe(true);
+    expect(server.tasks.get(task.id)).toMatchObject({ priority: 'high', memo: '다른 기기 메모' });
+    expect(messages()).toEqual([]);
+  });
+
+  it('반복 업무: 되돌리는 중에 다시 완료해도 다음 회차가 휴지통으로 가지 않는다(D70)', async () => {
+    const weekly = { ...makeTask({ title: '주간 보고', due_on: '2026-12-01', recurrence: { freq: 'weekly', interval: 1 } }) };
+    server.tasks.set(weekly.id, weekly);
+    server.insert = async (_t, row) => {
+      server.tasks.set(row.id, { ...(row as unknown as Task), version: 1 });
+      return { ...row, version: 1 };
+    };
+    await refreshData({ fresh: true });
+    await completeTask(weekly.id);
+    const undo = reopenTask(weekly.id);
+    expect(await completeTask(weekly.id)).toBe(true);
+    await undo;
+    const done = server.tasks.get(weekly.id)!;
+    expect(done.status).toBe('done');
+    expect(server.tasks.get(done.spawned_task_id!)).toMatchObject({ status: 'todo', deleted_at: null });
+  });
+
+  it('완료를 되돌릴 때, 다른 기기가 그사이 고친 다음 회차는 지우지 않는다(D70)', async () => {
+    const weekly = { ...makeTask({ title: '주간 보고', due_on: '2026-12-01', recurrence: { freq: 'weekly', interval: 1 } }) };
+    server.tasks.set(weekly.id, weekly);
+    server.insert = async (_t, row) => {
+      server.tasks.set(row.id, { ...(row as unknown as Task), version: 1 });
+      return row;
+    };
+    await refreshData({ fresh: true });
+    await completeTask(weekly.id);
+    const next = [...server.tasks.values()].find((t) => t.id !== weekly.id && t.title === '주간 보고')!;
+    server.changeElsewhere(next.id, { title: '주간 보고(1월부터 월요일)' });
+    useToasts.setState({ items: [] });
+    expect(await reopenTask(weekly.id)).toBe(true);
+    expect(server.tasks.get(next.id)).toMatchObject({ title: '주간 보고(1월부터 월요일)', deleted_at: null });
+    // 손대지 않은 회차는 전처럼 함께 정리한다
+    await refreshData({ fresh: true });
+    server.tasks.delete(next.id);
+    await refreshData({ fresh: true });
+    await completeTask(weekly.id);
+    const again = [...server.tasks.values()].find((t) => t.id !== weekly.id && t.title === '주간 보고')!;
+    expect(await reopenTask(weekly.id)).toBe(true);
+    expect(server.tasks.get(again.id)!.deleted_at).toBeTruthy();
   });
 
   it('반복 업무: 다른 기기가 이미 완료했으면 그렇다고 알린다', async () => {
@@ -283,7 +395,7 @@ describe('사업체 기본 정보(D69): 칸마다 따로 견준다', () => {
     server.update = async (t, id, patch, expected) => {
       if (t !== 'businesses') return base(t, id, patch, expected);
       const cur = server.businesses.find((b) => b.id === id)!;
-      if (cur.version !== expected) throw new ConflictError(cur);
+      if (cur.version !== expected) throw new ConflictError();
       store(patch as Partial<Business>);
       return server.businesses.find((b) => b.id === id) as never;
     };
@@ -305,6 +417,17 @@ describe('사업체 기본 정보(D69): 칸마다 따로 견준다', () => {
     expect(messages().at(-1)).toContain("'주소'이(가) 먼저 바뀌었어요");
     expect(await s.submit({ info: { ceo: '홍길동', address: '휴대폰 주소' } }, saveBiz)).toBe(true);
     expect(server.businesses[0].info).toEqual({ ceo: '홍길동', address: '휴대폰 주소', memo: 'PC 메모' });
+  });
+
+  it('순서 변경이 저장되는 사이에 기본 정보를 저장해도, 다른 기기가 적은 칸을 지우지 않는다(D70)', async () => {
+    const s = createEditSession('businesses', mine());
+    store({ info: { ceo: 'PC에서 고친 대표자', memo: 'PC 메모' } });
+    const tap = patchRow('businesses', biz.id, { sort_order: 3 });
+    const edit = s.submit({ info: { ceo: '홍길동', tax_accountant: '담당 세무사 나' } }, saveBiz);
+    expect(await Promise.all([tap, edit])).toEqual([true, true]);
+    expect(server.businesses[0]).toMatchObject({ sort_order: 3 });
+    expect(server.businesses[0].info).toEqual({ ceo: 'PC에서 고친 대표자', memo: 'PC 메모', tax_accountant: '담당 세무사 나' });
+    expect(mine().info).toEqual(server.businesses[0].info);
   });
 
   it('칸을 비우면 지워지고, 바꾼 것이 없으면 보내지 않는다', async () => {

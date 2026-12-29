@@ -379,6 +379,16 @@ export function safeUrl(v: unknown): string | null {
   }
 }
 
+/** 전화 걸 번호: 적힌 것 중 첫 번째 번호만. 내선·두 번째 번호까지 이어 붙이면 엉뚱한 곳으로 걸린다 */
+export function dialNumber(phone: string): string {
+  // 붙여 넣은 번호의 여러 가지 줄표·가운뎃점·전각 숫자
+  const s = phone.normalize('NFKC').replace(/[\u2010-\u2015\u2212\u30FB\u00B7]/g, '-').trim();
+  const digits = (v: string) => v.replace(/[^0-9+]/g, '');
+  if (/^[\d/-]+$/.test(s) && /^0\d{8,10}$/.test(digits(s))) return digits(s); // 010/1234/5678
+  const parts = (s.match(/\+?\d[\d\s().-]*/g) ?? []).map(digits);
+  return parts.find((p) => p.length >= 7) ?? parts[0] ?? '';
+}
+
 const MORE_IN_NOTE = '\n…(전체 내용은 원래 메모에 있어요)';
 
 /** 메모 첫 줄 → 업무 제목 */

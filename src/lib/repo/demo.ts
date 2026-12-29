@@ -330,7 +330,7 @@ export function createDemoRepo(opts: { experience?: DemoExperience; preset?: rea
       const idx = list.findIndex((r) => r.id === id);
       if (idx < 0) throw new RepoError('항목을 찾을 수 없어요.');
       const cur = list[idx];
-      if (cur.version !== expectedVersion) throw new ConflictError(cur);
+      if (cur.version !== expectedVersion) throw new ConflictError();
       const next = {
         ...cur,
         ...patch,

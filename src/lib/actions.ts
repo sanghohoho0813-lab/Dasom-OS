@@ -125,13 +125,21 @@ function taskIdFor(seed: string): Id {
   }
 }
 
+/** 되돌리는 중인 업무. 정리가 끝나기 전에 다시 완료하면 곧 지워질 다음 회차에 이어진다 */
+const reopening = new Map<Id, Promise<boolean>>();
+/** 완료를 저장하는 사이에 되돌리기를 누른 업무. 그 완료는 다시 시도하지 않는다 */
+const undone = new Set<Id>();
+
 export async function completeTask(id: Id, extra: Partial<Task> = {}, editor?: EditorSave): Promise<boolean> {
   if (completing.has(id)) return false;
   completing.add(id);
   try {
+    await reopening.get(id);
+    if (undone.has(id)) return false; // 기다리는 사이에 다시 풀었다
     return await completeTaskOnce(id, extra, editor);
   } finally {
     completing.delete(id);
+    undone.delete(id);
   }
 }
 
@@ -167,8 +175,8 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSav
     }
     spawned = next;
   }
-  // 반복 업무는 다음 회차를 마감일·제목으로 만들므로, 다른 기기가 먼저 고쳤으면 최신 내용으로 처음부터 다시 한다(아래)
-  const own = editor ?? (spawned ? { conflict: false } : undefined);
+  // 완료는 반복·마감일·제목을 보고 다음 회차를 만든다. 다른 기기가 먼저 고쳤으면 그 위에 얹지 않고 최신 내용으로 처음부터 다시 한다(아래)
+  const own = editor ?? { conflict: false };
   const ok = await patchRow(
     'tasks',
     id,
@@ -181,11 +189,12 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSav
   );
   if (!ok) {
     if (spawned) await tidyNext(id, spawned.id);
-    if (!editor && own?.conflict) {
+    if (!editor && own.conflict) {
+      if (!spawned) await refreshData({ fresh: true });
       const now = state().tasks.find((x) => x.id === id);
       if (now?.status === 'done') toast('다른 기기에서 이미 완료한 업무예요.', { tone: 'info' });
-      else if (retry && now && !now.deleted_at) return completeTaskOnce(id, extra, undefined, false);
-      else toast(CONFLICT_TEXT, { tone: 'error' });
+      else if (retry && now && !now.deleted_at && now.status === t.status && !undone.has(id)) return completeTaskOnce(id, extra, undefined, false);
+      else if (!undone.has(id)) toast(CONFLICT_TEXT, { tone: 'error' });
     }
     return false;
   }
@@ -214,6 +223,17 @@ async function tidyNext(taskId: Id, nextId: Id) {
 }
 
 export async function reopenTask(id: Id, status: TaskStatus = 'todo', extra: Partial<Task> = {}, editor?: EditorSave): Promise<boolean> {
+  if (completing.has(id)) undone.add(id);
+  const run = reopenTaskOnce(id, status, extra, editor);
+  reopening.set(id, run);
+  try {
+    return await run;
+  } finally {
+    if (reopening.get(id) === run) reopening.delete(id);
+  }
+}
+
+async function reopenTaskOnce(id: Id, status: TaskStatus, extra: Partial<Task>, editor?: EditorSave): Promise<boolean> {
   const t = state().tasks.find((x) => x.id === id);
   if (!t) return false;
   const ok = await patchRow('tasks', id, { ...statusPatch(t, status), ...extra, spawned_task_id: null }, editor);
@@ -222,7 +242,10 @@ export async function reopenTask(id: Id, status: TaskStatus = 'todo', extra: Par
   if (t.spawned_task_id) {
     const sp = state().tasks.find((x) => x.id === t.spawned_task_id);
     if (sp && !sp.deleted_at && sp.status === 'todo' && sp.version <= 1) {
-      await patchRow('tasks', sp.id, { deleted_at: nowIso() });
+      // 다른 기기가 그사이 고친 회차면 지우지 않고 둔다(버전이 다르면 저장하지 않음)
+      const own = { conflict: false };
+      await patchRow('tasks', sp.id, { deleted_at: nowIso() }, own);
+      if (own.conflict) void refreshData({ fresh: true });
     }
   }
   return true;

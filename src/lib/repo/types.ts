@@ -41,8 +41,7 @@ export interface Repository {
 }
 
 export class ConflictError extends Error {
-  /** now: 서버(저장소)에 지금 있는 내용. 어느 칸이 바뀌었는지 견주는 데 쓴다. 영구 삭제되어 없으면 null */
-  constructor(readonly now: RowByTable[TableName] | null = null) {
+  constructor() {
     super('다른 기기에서 먼저 수정된 항목입니다.');
     this.name = 'ConflictError';
   }

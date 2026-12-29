@@ -62,7 +62,7 @@ class FlakyServer implements Repository {
     this.updates += 1;
     if (this.down || this.failUpdate-- > 0) throw new NetworkError();
     const cur = this.rows[t].get(id);
-    if (!cur || cur.version !== expected) throw new ConflictError((cur ?? null) as RowByTable[TableName] | null);
+    if (!cur || cur.version !== expected) throw new ConflictError();
     const next = { ...cur, ...(patch as object), version: cur.version + 1 };
     this.rows[t].set(id, next);
     if (this.loseUpdate-- > 0) throw new NetworkError();
