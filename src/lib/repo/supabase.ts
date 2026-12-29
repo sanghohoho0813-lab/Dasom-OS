@@ -91,6 +91,7 @@ export function createSupabaseRepo(client: SupabaseClient): Repository {
       }
       return new RepoError('이 데이터에 접근할 권한이 없어요.', e);
     }
+    if (e.code === 'PGRST205') return new RepoError('서버에 표가 아직 없어요. SETUP 문서 2번의 SQL을 실행해 주세요.', e);
     if (e.code === '23505') return new RepoError('이미 저장된 항목이에요.', e);
     return new RepoError(fallback, e);
   };

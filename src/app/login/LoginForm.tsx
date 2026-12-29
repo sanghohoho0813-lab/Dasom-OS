@@ -5,6 +5,7 @@
  */
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { isAuthRetryableFetchError, type AuthError } from '@supabase/supabase-js';
 import { Eye, LockKeyhole, RefreshCw } from 'lucide-react';
 import { safeNextPath } from '@/lib/domain';
 import { hasLiveDraft } from '@/lib/drafts';
@@ -20,6 +21,15 @@ const ERRORS: Record<string, string> = {
   expired: '로그인이 만료되었어요. 다시 로그인하면 보던 화면으로 돌아가요.',
   offline: '로그인 서버에 잠시 연결하지 못했어요. 로그인은 그대로일 수 있으니 먼저 다시 시도해 주세요.',
 };
+
+/** 비밀번호 탓이 아닌 실패를 비밀번호 탓으로 안내하지 않는다 */
+function failText(e: AuthError): string {
+  if (e.code === 'invalid_credentials') return '이메일 또는 비밀번호가 맞지 않아요.';
+  if (e.code === 'email_not_confirmed') return '이메일 인증이 끝나지 않은 계정이에요. 서버에서 계정 설정을 확인해 주세요.';
+  if (isAuthRetryableFetchError(e)) return '서버에 연결하지 못했어요. 네트워크를 확인하고 다시 시도해 주세요.';
+  if (e.status === 401) return '서버 연결 키가 맞지 않아요. 배포 환경변수를 확인해 주세요.';
+  return '로그인하지 못했어요. 잠시 후 다시 시도해 주세요.';
+}
 
 export function LoginForm() {
   const sp = useSearchParams();
@@ -43,7 +53,7 @@ export function LoginForm() {
     try {
       const { error: err } = await getSupabase().auth.signInWithPassword({ email: email.trim(), password });
       if (err) {
-        setError(err.message.toLowerCase().includes('invalid') ? '이메일 또는 비밀번호가 맞지 않아요.' : '로그인하지 못했어요. 잠시 후 다시 시도해 주세요.');
+        setError(failText(err));
         setBusy(false);
         return;
       }

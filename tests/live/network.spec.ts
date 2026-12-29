@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page, type Request } from '@playwright/test';
+import { expect, test, type APIRequestContext, type Browser, type BrowserContext, type Page, type Request, type Route } from '@playwright/test';
 import { LIVE } from './env';
 
 /**
@@ -534,4 +534,36 @@ test('연락처: 저장하는 사이 화면을 옮겨도 잠긴 채 끝나고, �
   await page.unroute('**/rest/v1/links*');
   await page.reload();
   for (const name of ['하나', '둘', '셋']) await expect(person(`시험 담당 ${name}`)).toHaveCount(1);
+});
+
+test('로그인 실패 안내: 서버가 쉬거나 키가 틀린 것을 비밀번호 탓으로 돌리지 않음', async ({ page }) => {
+  const cases: [number, string, RegExp][] = [
+    [540, 'Project paused', /서버에 연결하지 못했어요/],
+    [401, '{"message":"Invalid API key"}', /서버 연결 키가 맞지 않아요/],
+    [400, '{"code":"email_not_confirmed","message":"Email not confirmed"}', /이메일 인증이 끝나지 않은 계정/],
+    [400, '{"code":"invalid_credentials","message":"Invalid login credentials"}', /이메일 또는 비밀번호가 맞지 않아요/],
+  ];
+  let reply = cases[0];
+  await page.route('**/auth/v1/token**', (r) =>
+    r.fulfill({ status: reply[0], body: reply[1], contentType: 'application/json', headers: { 'access-control-allow-origin': '*', 'access-control-expose-headers': '*', 'x-supabase-api-version': '2024-01-01' } }),
+  );
+  await page.goto('/login');
+  await page.getByTestId('login-email').fill(LIVE.email);
+  await page.getByTestId('login-password').fill('아무 값');
+  for (reply of cases) {
+    await page.getByTestId('login-submit').click();
+    await expect(page.getByTestId('login-error')).toHaveText(reply[2]);
+  }
+});
+
+test('서버가 쉬는 상태(540)가 되어도 로그인 화면으로 튕기지 않고, 다시 켜지면 그대로 이어짐', async ({ page }) => {
+  await login(page);
+  const paused = (r: Route) => r.fulfill({ status: 540, body: 'Project paused', headers: { 'access-control-allow-origin': '*' } });
+  await page.route(`${LIVE.apiUrl}/**`, paused);
+  await comeBack(page);
+  await expect(badge(page)).toHaveText(/연결 안 됨/);
+  await expect(page).toHaveURL(/\/tasks/);
+  await page.unroute(`${LIVE.apiUrl}/**`, paused);
+  await comeBack(page);
+  await expect(badge(page)).not.toHaveText(/연결 안 됨/);
 });

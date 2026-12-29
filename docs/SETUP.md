@@ -28,7 +28,8 @@ npm run dev
 1. Supabase에서 새 프로젝트를 만든다.
    - 지역은 Northeast Asia(Seoul)를 권장한다.
    - 무료 플랜으로 시작할 수 있다. 유료 전환은 별도 승인을 받는다.
-2. **회원가입을 막는다**: Authentication > Providers > Email에서 `Allow new users to sign up`을 끈다.
+2. **회원가입을 막는다**: Authentication > Sign In / Providers에서 `Allow new users to sign up`을 끈다(대시보드 버전에 따라 메뉴 이름이 `Providers`일 수 있다).
+   - 끄지 않아도 앱과 DB는 허용 목록으로 막는다. 이 설정은 한 겹 더 막는 것이다.
 3. 사용자를 만든다: Authentication > Users > `Add user`.
    - 실장님 이메일과 비밀번호를 입력하고 `Auto Confirm`을 켠다.
    - DB는 **이메일 인증이 끝난 계정만** 허용한다(`is_allowed`). 인증 전 계정은 로그인해도 데이터에 접근할 수 없다.
@@ -47,8 +48,10 @@ npm run dev
    - 모든 줄이 `true`면 된다. 테이블·RLS·정책 31개·정책마다 로그인/본인 확인/허용 목록·반복 업무 정책 수정(5번)·익명 차단·허용 계정·이메일 인증·예시 데이터 0건을 본다.
    - `3-2`가 false면 5번 마이그레이션을 적용하지 않은 것이다. `3`·`3-1`이 false면 detail에 나온 정책을 확인한다(직접 추가한 정책이 있으면 31개를 넘는다).
    - `6`이 false면 3번에서 `Auto Confirm`을 켜지 않았거나 허용 계정 이메일과 철자가 다르다.
-7. Project Settings > API에서 `Project URL`과 `anon public` 키를 확인한다.
-   - `service_role` 키는 앱에 넣지 않는다.
+7. `Project URL`과 **`Publishable key`**(`sb_publishable_`로 시작)를 확인한다: 프로젝트 화면 위쪽 `Connect`, 또는 Settings > API Keys.
+   - 예전 형식인 `anon` 키(`eyJ`로 시작)도 지금은 되지만, Supabase가 **2027년 초 폐지를 예고**했다(날짜는 안내마다 달라 확정하지 못함). 처음부터 `Publishable key`를 넣는다.
+   - 두 형식 모두 이 앱에서 시험했다(로컬 Supabase, 새 형식으로 LIVE E2E 20건 통과).
+   - `Secret key`(`sb_secret_`)와 `service_role` 키는 앱에 넣지 않는다.
 8. (권장) Authentication > URL Configuration의 `Site URL`을 배포 주소로 바꾼다. 비밀번호 로그인만 쓰므로 필수는 아니다.
 
 ## 3. 환경변수
@@ -59,7 +62,7 @@ npm run dev
 | 이름 | 값 | 비고 |
 |---|---|---|
 | `NEXT_PUBLIC_SUPABASE_URL` | `https://xxxx.supabase.co` | §2-7 |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `anon public` 키 | `service_role` 금지 |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | `Publishable key`(`sb_publishable_…`) | 변수 이름은 그대로 쓴다. `Secret key`·`service_role` 금지 |
 | `ALLOWED_EMAILS` | 실장님 이메일(쉼표로 여러 개) | 비어 있으면 모두 차단 |
 | `NEXT_PUBLIC_ENABLE_DEMO` | `false` | 운영 주소에서 DEMO 버튼 숨김 |
 | `DASOM_PRESET_BUSINESSES` | §3-1 | 실제 이름·AX 주소(비공개) |
@@ -118,6 +121,22 @@ DASOM_PRESET_DEMO=        # 비워 두면 DEMO 화면에는 실제 이름을 숨
 - [ ] 홈 화면 추가(PWA): iPhone은 Safari 공유 > 홈 화면에 추가, Android는 Chrome 메뉴 > 앱 설치.
 - [ ] 상단 시계, 왼쪽 메뉴, 설정, 기기 보기 전환과 복귀가 배포 URL에서 동작한다.
 - [ ] 설정 > 데이터 내보내기(JSON)로 첫 백업 파일을 저장한다.
+
+### 5-1. 로그인이 안 될 때
+
+| 화면 안내 | 뜻 | 할 일 |
+|---|---|---|
+| `이메일 또는 비밀번호가 맞지 않아요` | 계정이 없거나 비밀번호가 다름 | §2-3의 사용자 확인 |
+| `이메일 인증이 끝나지 않은 계정이에요` | `Auto Confirm`을 켜지 않고 만듦 | Authentication > Users에서 다시 만든다 |
+| `서버 연결 키가 맞지 않아요` | 키를 잘못 넣었거나 예전 키를 끔 | §3의 키를 고치고 **Redeploy** |
+| `서버에 연결하지 못했어요` | 인터넷 끊김, 주소 오타, 또는 서버가 쉬는 중 | 인터넷 → `NEXT_PUBLIC_SUPABASE_URL` → 아래 내용 순서로 확인 |
+| `이 계정은 사용 권한이 없어요` | `ALLOWED_EMAILS`에 없음 | 환경변수 확인 후 Redeploy |
+| (로그인 뒤) `이 데이터에 접근할 권한이 없어요` | DB의 `allowed_users`에 이메일이 없음 | §2-5 실행 |
+| (로그인 뒤) `서버에 표가 아직 없어요` | 마이그레이션 SQL을 실행하지 않음 | §2-4 실행 |
+
+**무료 플랜은 7일쯤 거의 쓰지 않으면 서버가 쉬는 상태(paused)가 된다.** 기록은 지워지지 않는다. 앱에는 `연결 안 됨`이 계속 보인다.
+Supabase 대시보드에서 그 프로젝트를 열어 `Resume`(또는 `Restore`)을 누르면 다시 쓸 수 있다. 매일 쓰면 생기지 않는다.
+오래 쉬게 둘 일이 있으면 그전에 `전체 백업`을 내려받는다(다시 켤 수 있는 기간에 제한이 있다). 유료 플랜은 쉬지 않지만 비용이 들어 별도 승인을 받는다.
 
 ## 6. 백업과 복원
 

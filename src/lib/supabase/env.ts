@@ -1,4 +1,4 @@
-/** 공개 가능한 Supabase 설정만 다룬다 (anon key는 RLS 전제의 공개 키) */
+/** 공개 가능한 Supabase 설정만 다룬다 (ANON_KEY 칸에는 공개용 Publishable key를 넣는다. 예전 anon key도 된다. 둘 다 RLS 전제의 공개 키) */
 export const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? '';
 export const SUPABASE_ANON_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? '';
 

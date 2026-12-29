@@ -25,6 +25,8 @@ export function createTimedFetch(
     try {
       const res = await base(input, { ...init, signal: ctl.signal });
       const body = NO_BODY.has(res.status) ? null : await res.arrayBuffer();
+      // 540: 무료 서버가 오래 쓰지 않아 쉬는 중(Supabase). '연결 안 됨'으로 다룬다. 그대로 두면 로그인이 풀린 것으로 처리된다
+      if (res.status === 540) return new Response(body, { status: 503, headers: res.headers });
       return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
     } finally {
       clearTimeout(timer);

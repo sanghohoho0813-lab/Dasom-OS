@@ -1,5 +1,6 @@
 /** 시간 제한이 있는 fetch(7차, D59): 응답이 없거나 본문이 중간에 멈춰도 정해진 시간 안에 끝난다 */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createClient, isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { createTimedFetch } from '@/lib/supabase/timedFetch';
 
 const LIMITS = { read: 2000, write: 1000 };
@@ -53,6 +54,14 @@ describe('createTimedFetch', () => {
     expect(await res.json()).toEqual({ a: 1 });
     const none = createTimedFetch((async () => new Response(null, { status: 204 })) as typeof fetch, LIMITS);
     expect((await none('http://x', { method: 'DELETE' })).status).toBe(204);
+  });
+
+  it('쉬는 중인 서버(540)는 연결 안 됨으로 다룬다: 로그인이 풀렸다고 판단하지 않는다', async () => {
+    const paused = createTimedFetch((async () => new Response('Project paused', { status: 540 })) as typeof fetch, LIMITS);
+    const auth = createClient('http://127.0.0.1:1', 'k'.repeat(30), { auth: { persistSession: false, autoRefreshToken: false }, global: { fetch: paused } }).auth;
+    const got = auth.getUser('a.b.c');
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(isAuthRetryableFetchError((await got).error)).toBe(true);
   });
 
   it('부른 쪽이 취소하면 바로 끝나고, 끝난 뒤에는 타이머가 남지 않는다', async () => {
