@@ -306,8 +306,11 @@ describe('한 번 누르는 동작(D69): 다른 기기가 먼저 바꾼 것을 �
 
   it('완료를 저장하는 사이에 바로 풀면, 다른 기기의 변경과 겹쳐도 마지막에 누른 대로 남는다(D70)', async () => {
     server.changeElsewhere(task.id, { memo: '다른 기기 메모' });
-    const [, undo] = await Promise.all([completeTask(task.id), reopenTask(task.id)]);
-    expect(undo).toBe(true);
+    const done = completeTask(task.id);
+    for (let n = 0; n < 5 && local().status !== 'done'; n++) await Promise.resolve();
+    expect(local().status).toBe('done'); // 화면에는 완료로 보이고 아직 저장 중일 때 푼다
+    expect(await reopenTask(task.id)).toBe(true);
+    await done;
     expect(server.tasks.get(task.id)).toMatchObject({ status: 'todo', completed_at: null, memo: '다른 기기 메모' });
     expect(local().status).toBe('todo');
     expect(messages()).toEqual([]);
