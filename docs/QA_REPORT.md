@@ -718,7 +718,7 @@ npm run e2e
 - 단위: `save-safety`(응답만 잃는 가짜 서버), `drafts`, `live-network`, `timed-fetch`, `prefs`, `edit-session`(두 기기), `save-fuzz`(두 기기의 저장 순서를 무작위로), `recur-fuzz`(반복 업무 완료·되돌리기를 무작위로)·`hardening`·`access`·`domain`·`themes` 보강.
 - E2E: `drafts.spec`·`readability.spec`·`consistency.spec`·`week.spec`·`sizes.spec`(태블릿·눕힌 폰·낮은 창)·`business.spec`(DEMO, 4개 기기), LIVE `network.spec`(끊김·응답 유실·로그인 만료·저장 중 잠금), `live.spec` 두 기기 3개.
 - 동작이 바뀌어 고친 기존 테스트 3개: `features.spec` 보관(없앤 `보관` 단추 대신 상태 → 저장으로 누름), `network.spec` 반복 업무 2개(안내 문장과 '한 번에 완료됨'). '다음 회차는 정확히 하나', '먼저 고친 메모가 남음' 같은 핵심 확인은 그대로다.
-- 변형 시험: 고친 줄을 하나씩 되돌려 단위 테스트가 실패하는지 확인 — 125가지 중 124가지를 단위 테스트가 잡음. 남은 하나(링크 주소의 띄어쓰기)는 브라우저 시험(`business.spec`)이 잡는다. 처음에 놓친 것은 테스트를 보강하거나 필요 없는 코드를 지웠다.
+- 변형 시험: 고친 줄을 하나씩 되돌려 단위 테스트가 실패하는지 확인 — 130가지 중 129가지를 단위 테스트가 잡음. 남은 하나(링크 주소의 띄어쓰기)는 브라우저 시험(`business.spec`)이 잡는다. 처음에 놓친 것은 테스트를 보강하거나 필요 없는 코드를 지웠다.
 
 ### 14-6. 최종 회귀 (마지막 코드)
 
