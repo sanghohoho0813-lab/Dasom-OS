@@ -44,7 +44,7 @@ function ReminderWatcher() {
       const occ = expandEvents(st.events, today, addDays(today, 1));
       for (const { event: ev, date } of occ) {
         if (ev.reminder_minutes === null) continue;
-        const key = `${ev.id}:${date}:${ev.reminder_minutes}`;
+        const key = `${ev.id}:${date}:${ev.start_time ?? ''}:${ev.reminder_minutes}`; // 시각을 옮기면 새 시각에 다시 알린다
         if (fired.includes(key)) continue;
         let due = false;
         if (ev.all_day || !ev.start_time) {

@@ -17,7 +17,7 @@ import { BUSINESS_COLORS, BUSINESS_ICON_KEYS, type Business, type BusinessInfo, 
 import { BIZ_COLORS, BIZ_ICONS, BIZ_ICON_LABEL } from '../biz/visual';
 import { Overlay } from '../ui/Overlay';
 import { Button, cx, TextArea, TextInput } from '../ui/primitives';
-import { ChoiceRow, Label, SaveLock, SHEET_FOOTER } from './controls';
+import { ChoiceRow, Label, MAX_DATE, SaveLock, SHEET_FOOTER } from './controls';
 import { DraftNotice, useDraft } from './useDraft';
 import { useEditBase } from './useEditBase';
 
@@ -266,6 +266,7 @@ function BusinessForm({
                 <TextInput
                   id={`biz-info-${f.key}`}
                   type={f.type ?? 'text'}
+                  max={f.type === 'date' ? MAX_DATE : undefined}
                   value={info[f.key] ?? ''}
                   placeholder={f.placeholder}
                   maxLength={120}

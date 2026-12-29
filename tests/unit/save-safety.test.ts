@@ -648,6 +648,31 @@ describe('reuseRows: 바뀐 행만 새 객체', () => {
   });
 });
 
+describe('되돌리기와 반복 기준(D66)', () => {
+  const undo = async () => {
+    const t = useToasts.getState().items.find((x) => x.action?.label === '되돌리기');
+    t!.action!.onClick();
+    await vi.waitFor(() => expect(onServer('tasks').some((x) => x.status === 'done')).toBe(false));
+  };
+  it('완료를 되돌리면 회신 대기와 기다리기 시작한 때가 그대로, 진행 중도 진행 중으로', async () => {
+    const since = '2026-12-01T01:00:00.000Z';
+    const waiting = makeTask({ title: '회신', status: 'waiting', waiting_since: since });
+    await seed('tasks', waiting);
+    expect(await completeTask(waiting.id)).toBe(true);
+    await undo();
+    expect(onServer('tasks')[0]).toMatchObject({ status: 'waiting', waiting_since: since, completed_at: null });
+  });
+  it('마감일을 옮기면 다음 회차도 옮긴 날로. 다른 칸만 고치면 기준 일자를 바꾸지 않는다', async () => {
+    const t = makeTask({ title: '임대료', due_on: '2099-02-28', recurrence: { freq: 'monthly', interval: 1, day: 31 } });
+    await seed('tasks', t);
+    expect(await updateTask(t.id, { memo: '메모', due_on: '2099-02-28' })).toBe(true);
+    expect(onServer('tasks')[0].recurrence).toMatchObject({ day: 31 });
+    expect(await updateTask(t.id, { due_on: '2099-03-10' })).toBe(true);
+    expect(await completeTask(t.id)).toBe(true);
+    expect(onServer('tasks').find((x) => x.id !== t.id)).toMatchObject({ due_on: '2099-04-10', recurrence: { freq: 'monthly', interval: 1, day: 10 } });
+  });
+});
+
 describe('안내를 읽을 시간', () => {
   it('오류·누를 것이 있는 안내는 5초 이상, 길면 더 오래, 최대 9초', () => {
     expect(readingTime('저장했어요', 'default', false)).toBe(2600);

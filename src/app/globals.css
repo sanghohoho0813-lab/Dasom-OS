@@ -157,6 +157,17 @@ html[data-font='lg'] {
     color: inherit;
   }
 
+  /* 날짜 고르기 버튼 위에 투명하게 덮은 입력칸: PC에서는 오른쪽 작은 아이콘을 눌러야만 달력이 열린다 → 어디를 눌러도 열리게 */
+  .date-cover::-webkit-calendar-picker-indicator {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+
   input::placeholder,
   textarea::placeholder {
     color: var(--n-text-3);

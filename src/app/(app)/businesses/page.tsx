@@ -144,7 +144,7 @@ export default function BusinessesPage() {
 
       {filter === 'all' && (
         <Link
-          href="/tasks?biz=personal"
+          href="/tasks?biz=self"
           className={cx('tap mt-3 flex min-h-16 items-center gap-3.5 rounded-[20px] bg-surface px-4 shadow-1 sm:px-5')}
           data-testid="personal-row"
         >

@@ -1,6 +1,6 @@
 'use client';
 /** 입력 화면 공통 선택 컨트롤 — 업무·일정·메모 편집기가 같은 컨트롤을 사용 */
-import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Building2, CalendarDays, type LucideIcon } from 'lucide-react';
 import { addDays, formatShortDate } from '@/lib/dates';
 import { alive, sortBusinesses } from '@/lib/domain';
@@ -13,6 +13,29 @@ import { cx } from '../ui/primitives';
 export interface Owner {
   business_id: Id | null;
   scope: PersonalScope | null;
+}
+
+/** 연도 칸을 네 자리로 묶는다. 없으면 PC에서 날짜를 이어 적을 때 연도가 여섯 자리까지 먹어 엉뚱한 날짜가 된다 */
+export const MAX_DATE = '9999-12-31';
+
+/**
+ * 날짜를 숫자로 이어 적는 동안에는 값이 비거나(월·일이 덜 찬 때) 연도가 '0020'처럼 된다.
+ * 그때 값을 되돌리거나 저장하면 적던 것이 엉뚱한 날짜로 바뀌므로, 온전한 날짜가 될 때까지 입력칸에만 둔다.
+ */
+function useDateField(value: string | null, onChange: (v: string | null) => void, allowNone = true) {
+  const [typing, setTyping] = useState<string | null>(null);
+  return {
+    type: 'date',
+    max: MAX_DATE,
+    value: typing ?? value ?? '',
+    onChange: (e: ChangeEvent<HTMLInputElement>) => {
+      const v = e.target.value;
+      const whole = v ? v >= '1900' : allowNone;
+      setTyping(whole ? null : v);
+      if (whole) onChange(v || null);
+    },
+    onBlur: () => setTyping(null),
+  };
 }
 
 const chipBase =
@@ -172,6 +195,7 @@ export function DateQuick({
   const inputId = useId();
   const lid = useId();
   const custom = value && value !== today && value !== tomorrow;
+  const field = useDateField(value, onChange, allowNone);
   const pick = (v: string) => onChange(compact && allowNone && value === v ? null : v);
   const group = (
       <div role="group" aria-labelledby={lid} className="flex flex-wrap items-center gap-2">
@@ -196,10 +220,8 @@ export function DateQuick({
           <span>{custom ? formatShortDate(value!, today) : '날짜 선택'}</span>
           <input
             id={inputId}
-            type="date"
-            value={value ?? ''}
-            onChange={(e) => onChange(e.target.value || (allowNone ? null : today))}
-            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            {...field}
+            className="date-cover absolute inset-0 h-full w-full cursor-pointer opacity-0"
             aria-label={`${label} 날짜 선택`}
           />
         </label>
@@ -239,15 +261,14 @@ export function DateInput({
   testId?: string;
 }) {
   const id = useId();
+  const field = useDateField(value, onChange);
   return (
     <div>
       <Label htmlFor={id}>{label}</Label>
       <input
         id={id}
-        type="date"
-        value={value ?? ''}
+        {...field}
         data-testid={testId}
-        onChange={(e) => onChange(e.target.value || null)}
         className="min-h-12 w-full rounded-2xl border border-transparent bg-surface-2 px-4 text-[1rem] text-ink outline-none focus:border-primary focus:bg-surface"
       />
     </div>

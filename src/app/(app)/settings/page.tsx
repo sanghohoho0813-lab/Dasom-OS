@@ -6,7 +6,7 @@ import { setDisplayName } from '@/lib/actions';
 import { APP_VERSION, BUILD_SHA, BUILD_TIME } from '@/lib/version';
 import { AI_ACTIONS } from '@/lib/ai';
 import { setDemoCookie } from '@/lib/boot';
-import { relativeTime, todayKst } from '@/lib/dates';
+import { nowTimeKst, relativeTime, todayKst } from '@/lib/dates';
 import { alive, STATUS_LABEL } from '@/lib/domain';
 import { clearDrafts } from '@/lib/drafts';
 import { useData, resetDemo, snapshotForExport, switchDemoExperience, undoDemoReset } from '@/lib/store';
@@ -138,6 +138,9 @@ function download(filename: string, content: string, type: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** 표에서 읽는 시각은 앱 화면과 같은 한국 시간으로 */
+const kstTime = (iso: string | null) => (iso ? `${todayKst(new Date(iso))} ${nowTimeKst(new Date(iso))}` : '');
+
 function csvCell(v: unknown) {
   let s = String(v ?? '');
   // 스프레드시트 수식 주입 방지
@@ -152,7 +155,9 @@ export default function SettingsPage() {
   const lastSyncedAt = useData((s) => s.lastSyncedAt);
   const [, setBackupTick] = useState(0); // 백업을 내려받으면 '마지막 백업' 줄을 다시 그린다
   const businesses = useData((s) => s.businesses);
-  const [name, setName] = useState(profileName ?? '');
+  /** 고치는 중인 이름. 고치지 않았으면 저장된 이름을 그대로 보인다(초기화·복원 뒤에도 맞게) */
+  const [typed, setName] = useState<string | null>(null);
+  const name = typed ?? profileName ?? '';
 
   const exportJson = () => {
     const { mode: m, ...snap } = snapshotForExport();
@@ -181,9 +186,9 @@ export default function SettingsPage() {
         t.requested_on,
         t.expected_reply_on,
         t.next_check_on,
-        t.completed_at,
+        kstTime(t.completed_at),
         t.memo,
-        t.created_at,
+        kstTime(t.created_at),
       ]
         .map(csvCell)
         .join(','),
@@ -219,7 +224,7 @@ export default function SettingsPage() {
           className="flex gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            void setDisplayName(name);
+            void setDisplayName(name).then((ok) => ok && setName(null));
           }}
         >
           <div className="min-w-0 flex-1">

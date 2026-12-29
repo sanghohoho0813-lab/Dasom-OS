@@ -232,7 +232,7 @@ function TasksInner() {
               count={counts[t.value]}
               onClick={() => {
                 setDoneLimit(DONE_PAGE);
-                setParam({ status: t.value === 'open' ? null : t.value });
+                setParam({ status: t.value === 'open' ? null : t.value, filter: null }); // 칩의 숫자는 전체 기준
               }}
               data-testid={`status-chip-${t.value}`}
             >

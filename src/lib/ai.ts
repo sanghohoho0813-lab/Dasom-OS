@@ -237,8 +237,7 @@ export function runPriority(input: AIInput): AIResult {
     };
   }
 
-  const withSignal = ranked.filter((s) => s.reasons.length > 0);
-  const top = (withSignal[0] ?? ranked[0]);
+  const top = ranked[0]; // 홈의 '먼저 할 일'과 같은 순서
   const sections: AISection[] = [
     {
       title: '1순위 추천',
@@ -247,7 +246,7 @@ export function runPriority(input: AIInput): AIResult {
           key: top.task.id,
           title: top.task.title,
           meta: bizName(input.businesses, top.task.business_id),
-          reasons: top.reasons.length ? top.reasons.slice(0, 3) : ['마감·중요도 정보가 없어 등록 순서로 골랐어요'],
+          reasons: top.reasons.length ? top.reasons.slice(0, 3) : ['급한 업무가 없어 먼저 등록한 순서로 골랐어요'],
           tone: top.reasons.some((r) => r.includes('지남')) ? 'danger' : 'default',
           target: { kind: 'task', id: top.task.id },
         },
@@ -269,7 +268,7 @@ export function runPriority(input: AIInput): AIResult {
     });
   }
   const noDue = open.filter((t) => !t.due_on && t.status !== 'waiting').length;
-  const headline = `가장 먼저 '${top.task.title}'을(를) 처리하세요.`;
+  const headline = `'${top.task.title}'부터 처리하세요.`;
   if (noDue >= 3) {
     sections.push({
       title: '참고',

@@ -40,6 +40,26 @@ describe('AI 결과가 실제 데이터와 일치', () => {
     for (const sec of r.sections) for (const it of sec.items) if (it.target?.kind === 'task') expect(seed.tasks.some((t) => t.id === it.target!.id)).toBe(true);
   });
 
+  it('우선순위: 홈과 같은 순서이고, 마감이 있으면 있다고 말한다', () => {
+    const empty = { events: [], businesses: [], milestones: [], now: NOW };
+    const low = makeTask({ title: '낮음', priority: 'low', created_at: '2026-11-01T00:00:00Z' });
+    const plain = makeTask({ title: '보통' });
+    const r = runPriority({ ...empty, tasks: [low, plain] });
+    expect(r.headline).toContain('보통');
+    expect(r.sections[0].items[0].reasons).toEqual(['급한 업무가 없어 먼저 등록한 순서로 골랐어요']);
+    // 다음 주 월요일과 열흘 뒤: '이번 주'라고도, 마감이 없다고도 하지 않는다
+    for (const [due, text] of [['2026-12-14', '마감 4일 남음'], ['2026-12-20', '마감 10일 남음']] as const) {
+      expect(runPriority({ ...empty, tasks: [makeTask({ title: 'a', due_on: due })] }).sections[0].items[0].reasons).toEqual([text]);
+    }
+  });
+
+  it('누락 점검: 마감이 지난 회신 대기가 있으면 놓친 업무가 없다고 하지 않는다', () => {
+    const t = makeTask({ title: '계약서', status: 'waiting', requested_on: '2026-12-05', expected_reply_on: '2026-12-20', due_on: '2026-12-08' });
+    const r = runFollowupCheck({ tasks: [t], events: [], businesses: [], milestones: [], now: NOW });
+    expect(r.headline).toContain('1건');
+    expect(r.sections[0].items[0].reasons).toEqual(['마감 2일 지남']);
+  });
+
   it('누락 점검: 오래 방치된 업무·회신 대기를 찾는다', () => {
     const biz = makeBusiness({ name: '테스트', kind: 'new_corp', status: 'preparing' });
     const stale = makeTask({ title: '방치', created_at: '2026-11-01T00:00:00Z' });

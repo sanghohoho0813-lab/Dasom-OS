@@ -34,6 +34,12 @@ describe('회신 대기', () => {
     expect(waitingInfo(seven, TODAY).needsCheck).toBe(true);
     expect(waitingInfo(six, TODAY).needsCheck).toBe(false);
   });
+  it('기다리는 사이 마감이 지나면 확인일이 아직이어도 확인 필요, 근거를 두 번 적지 않음', () => {
+    const t = makeTask({ title: 'a', status: 'waiting', requested_on: '2026-12-05', expected_reply_on: '2026-12-20', due_on: '2026-12-08' });
+    expect(waitingInfo(t, TODAY)).toMatchObject({ needsCheck: true, reason: '마감 2일 지남' });
+    expect(scoreTask(t, TODAY)!.reasons).toEqual(['회신 확인 필요 · 마감 2일 지남']);
+    expect(waitingInfo({ ...t, due_on: TODAY }, TODAY).needsCheck).toBe(false);
+  });
   it('확인 예정일이 미래면 오래 기다려도 알리지 않음', () => {
     const t = makeTask({ title: 'a', status: 'waiting', requested_on: '2026-11-01', next_check_on: '2026-12-20' });
     expect(waitingInfo(t, TODAY).needsCheck).toBe(false);

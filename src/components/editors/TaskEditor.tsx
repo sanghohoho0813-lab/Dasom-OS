@@ -7,7 +7,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { ChevronDown, Flag, Trash2 } from 'lucide-react';
 import { addTask, softDelete, updateTask } from '@/lib/actions';
-import { formatKDate, recurrenceLabel, todayKst } from '@/lib/dates';
+import { formatKDate, moveRecurrence, recurrenceLabel, todayKst } from '@/lib/dates';
 import { STATUS_LABEL, waitingInfo } from '@/lib/domain';
 import { useSlow, useToday } from '@/lib/hooks';
 import { useData } from '@/lib/store';
@@ -200,7 +200,7 @@ function TaskForm({ task, preset, resume, onDone }: { task?: Task; preset?: Part
             />
             {d.recurrence && (
               <p className="mt-1.5 text-[0.875rem] text-ink-3">
-                {recurrenceLabel(d.recurrence, d.due_on ?? today)} · 완료하면 다음 회차가 자동으로 등록돼요.
+                {recurrenceLabel(d.due_on === task?.due_on ? d.recurrence : moveRecurrence(d.recurrence, d.due_on), d.due_on ?? today)} · 완료하면 다음 회차가 자동으로 등록돼요.
                 {!d.due_on && ' (마감일이 없으면 오늘 기준)'}
               </p>
             )}
@@ -231,7 +231,7 @@ function TaskForm({ task, preset, resume, onDone }: { task?: Task; preset?: Part
                 <DateInput label="다음 확인일" value={d.next_check_on} onChange={(v) => set('next_check_on', v)} testId="next-check" />
               </div>
               <p className="text-[0.875rem] text-ink-3">
-                확인일이 되거나 회신 예정일이 지나면 홈에서 알려드려요. 날짜가 없으면 7일째부터 알려요.
+                확인일이 되거나 회신 예정일·마감일이 지나면 홈에서 알려드려요. 날짜가 없으면 7일째부터 알려요.
               </p>
             </fieldset>
           )}

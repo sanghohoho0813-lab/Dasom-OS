@@ -213,6 +213,11 @@ export function anchorRecurrence(r: Recurrence | null | undefined, due: ISODate 
   return { ...n, day: Number(due.slice(8, 10)) };
 }
 
+/** 마감일을 옮기면 기준 일자도 옮긴 날로 다시 정한다. 화면의 '매월 N일'과 실제 다음 회차가 늘 같게 */
+export function moveRecurrence(r: Recurrence | null, due: ISODate | null): Recurrence | null {
+  return r?.day && due ? anchorRecurrence({ ...r, day: undefined }, due) : r;
+}
+
 /**
  * from 이후(초과) 첫 반복 날짜.
  * anchor: 반복 기준일(최초 날짜). monthly/yearly의 일자, weekly 간격 계산 기준.
@@ -294,8 +299,8 @@ export function recurrenceLabel(rule: Recurrence | null, anchor?: ISODate | null
       return `${every('주', '매주')}${names ? ` ${names}` : ''}`;
     }
     case 'monthly':
-      return `${every('개월', '매월')}${anchor ? ` ${Number(anchor.slice(8, 10))}일` : ''}`;
+      return `${every('개월', '매월')}${anchor ? ` ${r.day ?? Number(anchor.slice(8, 10))}일` : ''}`;
     case 'yearly':
-      return `${every('년', '매년')}${anchor ? ` ${Number(anchor.slice(5, 7))}월 ${Number(anchor.slice(8, 10))}일` : ''}`;
+      return `${every('년', '매년')}${anchor ? ` ${Number(anchor.slice(5, 7))}월 ${r.day ?? Number(anchor.slice(8, 10))}일` : ''}`;
   }
 }

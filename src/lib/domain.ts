@@ -52,6 +52,8 @@ export function waitingInfo(t: Task, today: ISODate): WaitingInfo {
   if (!t.next_check_on && !t.expected_reply_on && days !== null && days >= WAITING_ALERT_DAYS) {
     return { days, needsCheck: true, reason: `${days}일째 회신 대기` };
   }
+  // 회신을 기다리는 사이 업무의 마감이 지났으면, 정해 둔 확인일이 아직이어도 알린다
+  if (t.due_on && t.due_on < today) return { days, needsCheck: true, reason: `마감 ${diffDays(t.due_on, today)}일 지남` };
   return { days, needsCheck: false, reason: null };
 }
 
@@ -79,19 +81,17 @@ export function scoreTask(t: Task, today: ISODate): ScoredTask | null {
     const diff = diffDays(today, t.due_on);
     if (diff < 0) {
       score += 120 + Math.min(-diff, 30) * 2; // 지난 마감은 오늘 마감(중요 포함 최대 105)보다 항상 앞
-      reasons.push(`마감 ${-diff}일 지남`);
+      const late = `마감 ${-diff}일 지남`;
+      if (!reasons.some((r) => r.endsWith(late))) reasons.push(late);
     } else if (diff === 0) {
       score += 70;
       reasons.push(t.due_time ? `오늘 ${t.due_time} 마감` : '오늘 마감');
     } else if (diff === 1) {
       score += 40;
       reasons.push('내일 마감');
-    } else if (diff <= 3) {
-      score += 25;
+    } else {
+      score += diff <= 3 ? 25 : diff <= 7 ? 10 : 0;
       reasons.push(`마감 ${diff}일 남음`);
-    } else if (diff <= 7) {
-      score += 10;
-      reasons.push(`이번 주 내 마감 (${diff}일 남음)`);
     }
   }
 

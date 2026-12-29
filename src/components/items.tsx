@@ -83,7 +83,8 @@ export function TaskRow({
   const done = task.status === 'done';
   const due = dueInfo(task.due_on, today);
   const w = task.status === 'waiting' ? waitingInfo(task, today) : null;
-  const note = reason ?? (w?.needsCheck ? w.reason : undefined);
+  // 마감이 지난 것은 아래 줄의 날짜에 이미 보이므로 되풀이하지 않는다
+  const note = reason ?? (w?.needsCheck && !w.reason?.startsWith('마감 ') ? w.reason : undefined);
   return (
     <div className="tap flex items-start gap-3 pl-4 sm:pl-5" data-testid="task-row" data-task-id={task.id} data-status={task.status}>
       <div className="pt-3.5">
@@ -179,6 +180,7 @@ export function EventRow({ ev, date, showDate, showBiz = true }: { ev: CalEvent;
 
 export function NoteRow({ note, showBiz = true }: { note: Note; showBiz?: boolean }) {
   const biz = useBiz(note.business_id);
+  const converted = useData((s) => !!note.converted_task_id && s.tasks.some((t) => t.id === note.converted_task_id && !t.deleted_at));
   const lines = note.body.split('\n').filter((l) => l.trim());
   return (
     <button
@@ -199,7 +201,7 @@ export function NoteRow({ note, showBiz = true }: { note: Note; showBiz?: boolea
       <span className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[0.8125rem] text-ink-3">
         {showBiz && <BizChip biz={biz} scope={note.scope} />}
         <span>{relativeTime(note.updated_at)}</span>
-        {note.converted_task_id && <span className="font-semibold text-soft-fg">업무로 전환됨</span>}
+        {converted && <span className="font-semibold text-soft-fg">업무로 전환됨</span>}
       </span>
     </button>
   );

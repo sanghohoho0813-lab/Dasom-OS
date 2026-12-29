@@ -3,7 +3,7 @@
  * 업무 명령 — 화면은 이 함수들만 호출한다.
  * 상태 전이 규칙(완료 시각, 회신 대기 시각, 반복 다음 회차)이 여기 한 곳에 있다.
  */
-import { anchorRecurrence, formatShortDate, todayKst } from './dates';
+import { anchorRecurrence, formatShortDate, moveRecurrence, todayKst } from './dates';
 import {
   LIMITS,
   NEW_CORP_STEPS,
@@ -99,6 +99,10 @@ export async function updateTask(id: Id, patch: Partial<Task>, editor?: EditorSa
     toast('업무 제목을 입력해 주세요.', { tone: 'error' });
     return false;
   }
+  if (clean.due_on && clean.due_on !== t.due_on) {
+    const rule = clean.recurrence === undefined ? t.recurrence : clean.recurrence;
+    if (rule?.day) clean.recurrence = moveRecurrence(rule, clean.due_on);
+  }
   if (clean.status && clean.status !== t.status) {
     if (clean.status === 'done') return completeTask(id, clean, editor);
     if (t.status === 'done') return reopenTask(id, clean.status, clean, editor);
@@ -176,7 +180,7 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSav
   }
   // 이미 있던 다음 회차를 이은 것이면 그사이 마감일을 지웠을 수 있다
   toast(spawned?.due_on ? `완료했어요 · 다음 반복 ${formatShortDate(spawned.due_on, todayKst())} 등록` : '완료했어요', {
-    action: { label: '되돌리기', onClick: () => void reopenTask(id) },
+    action: { label: '되돌리기', onClick: () => void reopenTask(id, t.status, { waiting_since: t.waiting_since }) },
   });
   return true;
 }
@@ -201,7 +205,7 @@ async function tidyNext(taskId: Id, nextId: Id) {
 export async function reopenTask(id: Id, status: TaskStatus = 'todo', extra: Partial<Task> = {}, editor?: EditorSave): Promise<boolean> {
   const t = state().tasks.find((x) => x.id === id);
   if (!t) return false;
-  const ok = await patchRow('tasks', id, { ...extra, ...statusPatch(t, status), spawned_task_id: null }, editor);
+  const ok = await patchRow('tasks', id, { ...statusPatch(t, status), ...extra, spawned_task_id: null }, editor);
   if (!ok) return false;
   // 완료로 자동 생성된 다음 회차가 아직 손대지 않은 상태면 함께 정리
   if (t.spawned_task_id) {
@@ -240,7 +244,8 @@ export async function softDelete(table: TableName, id: Id, opts: { silent?: bool
   const ok = await patchRow(table, id, { deleted_at: nowIso() } as Partial<RowByTable[typeof table]>);
   if (ok && !opts.silent) {
     const label = TRASH_LABEL[table] ?? '항목';
-    toast(`${label}${objectParticle(label)} 삭제했어요`, {
+    const series = table === 'events' && !!state().events.find((e) => e.id === id)?.recurrence;
+    toast(series ? '반복 일정의 모든 회차를 삭제했어요' : `${label}${objectParticle(label)} 삭제했어요`, {
       action: { label: '되돌리기', onClick: () => void restore(table, id) },
     });
   }
@@ -596,6 +601,8 @@ export async function saveLink(business_id: Id, input: { title: string; url: str
 
 /* ───────────── 프로필 ───────────── */
 
-export async function setDisplayName(name: string) {
-  if (await saveProfile({ display_name: cleanText(name, 30) })) toast('이름을 저장했어요');
+export async function setDisplayName(name: string): Promise<boolean> {
+  const ok = await saveProfile({ display_name: cleanText(name, 30) });
+  if (ok) toast('이름을 저장했어요');
+  return ok;
 }

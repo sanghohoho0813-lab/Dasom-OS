@@ -145,7 +145,7 @@ export function AIPanel() {
 
           <div className="rounded-2xl bg-surface-2 p-4 text-[0.875rem] text-ink-3">
             <p>
-              <span className="font-semibold text-ink-2">분석 방법</span> · 등록된 {def?.inputs}을 정해진 규칙({result.methodVersion})으로 계산해요. 같은 데이터면 같은 결과가 나와요.
+              <span className="font-semibold text-ink-2">분석 방법</span> · 정해진 규칙({result.methodVersion})으로 계산해요. 사용한 자료: {def?.inputs}. 같은 데이터면 같은 결과가 나와요.
             </p>
           </div>
 

@@ -7,6 +7,7 @@ import {
   formatClock,
   formatShortDate,
   monthMatrix,
+  moveRecurrence,
   nextOccurrence,
   occurrencesBetween,
   recurrenceLabel,
@@ -84,6 +85,14 @@ describe('반복 규칙', () => {
     const occ = occurrencesBetween({ freq: 'weekly', interval: 1 }, '2026-12-03', '2026-11-01', '2026-12-31');
     expect(occ).toEqual(['2026-12-03', '2026-12-10', '2026-12-17', '2026-12-24', '2026-12-31']);
     expect(occurrencesBetween(null, '2026-12-03', '2026-12-01', '2026-12-31')).toEqual(['2026-12-03']);
+  });
+  it('마감일을 옮기면 기준 일자도 옮긴 날로, 짧은 달에 밀린 것은 원래 일자로 적는다', () => {
+    const rule = { freq: 'monthly' as const, interval: 1, day: 25 };
+    expect(moveRecurrence(rule, '2027-01-10')).toEqual({ freq: 'monthly', interval: 1, day: 10 });
+    expect(nextOccurrence(moveRecurrence(rule, '2027-01-10')!, '2027-01-10')).toBe('2027-02-10');
+    expect(moveRecurrence({ freq: 'weekly', interval: 1 }, '2027-01-10')).toEqual({ freq: 'weekly', interval: 1 });
+    expect(recurrenceLabel({ freq: 'monthly', interval: 1, day: 31 }, '2027-02-28')).toBe('매월 31일');
+    expect(recurrenceLabel({ freq: 'yearly', interval: 1, day: 29 }, '2027-02-28')).toBe('매년 2월 29일');
   });
   it('recurrenceLabel', () => {
     expect(recurrenceLabel({ freq: 'weekly', interval: 1 }, '2026-12-10')).toBe('매주 목');

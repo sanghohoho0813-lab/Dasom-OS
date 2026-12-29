@@ -294,3 +294,27 @@ test('RLS: 허용되지 않은 계정은 서버 API로도 남의 기록을 읽�
   });
   expect(w.ok()).toBe(false);
 });
+
+test('화면 설정: 한 기기에서 하나를 바꿔도 다른 기기가 바꾼 것은 그대로', async ({ page, browser }) => {
+  const saved = (p: Page) => p.waitForResponse((r) => r.url().includes('/rest/v1/profiles') && r.request().method() !== 'GET' && r.ok());
+  await loginOwner(page);
+  await page.goto('/settings');
+  const pc = await desktop(browser);
+  await pc.page.goto('/settings');
+  const other = async (p: Page, name: string) => ((await p.locator('main').getByTestId(`theme-${name}`).getAttribute('aria-checked')) === 'true' ? 'pure-white' : name);
+  const theme = await other(page, 'forest-sage');
+  let done = saved(page);
+  await page.locator('main').getByTestId(`theme-${theme}`).click();
+  await done;
+  await comeBack(pc.page);
+  await pc.page.waitForTimeout(800); // 다시 읽기가 끝날 때까지
+  const simple = pc.page.locator('main').getByTestId('density-simple');
+  const next = (await simple.getAttribute('aria-checked')) === 'true' ? pc.page.locator('main').getByTestId('density-standard') : simple;
+  done = saved(pc.page);
+  await next.click();
+  await done;
+  await page.reload();
+  await expect(page.locator('main').getByTestId(`theme-${theme}`)).toHaveAttribute('aria-checked', 'true');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  await pc.ctx.close();
+});

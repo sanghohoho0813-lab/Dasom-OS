@@ -72,8 +72,19 @@ function EventForm({ ev, preset, resume, onDone }: { ev?: CalEvent; preset?: Par
     reopen: (uid) => (ev ? ui.editEvent(ev.id, undefined, { resume: uid }) : ui.newEvent(preset, { resume: uid })),
   });
 
+  /** 시각이 맞지 않으면 저장하지 않고 이유를 보인다(전에는 종료 시각이 말없이 지워지거나 거꾸로 저장됐다) */
+  const timeError =
+    d.all_day || !d.end_time
+      ? null
+      : !d.start_time
+        ? '시작 시각도 골라 주세요.'
+        : d.end_time < d.start_time
+          ? '종료가 시작보다 빨라요. 자정을 넘기는 일정은 종료를 비워 주세요.'
+          : null;
+  const blocked = saving || !d.title.trim() || !!timeError;
+
   const save = async () => {
-    if (saving || !d.title.trim()) return;
+    if (blocked) return;
     setSaving(true);
     const payload = { ...d, reminder_minutes: d.all_day && d.reminder_minutes !== null && d.reminder_minutes < 1440 ? null : d.reminder_minutes };
     const ok = await draft.save(async () =>
@@ -121,6 +132,11 @@ function EventForm({ ev, preset, resume, onDone }: { ev?: CalEvent; preset?: Par
           <div className="grid grid-cols-2 gap-3">
             <TimeInput label="시작" value={d.start_time} onChange={(v) => set('start_time', v)} testId="event-start" />
             <TimeInput label="종료 (선택)" value={d.end_time} onChange={(v) => set('end_time', v)} testId="event-end" />
+            {timeError && (
+              <p role="alert" className="col-span-2 -mt-1 px-1 text-[0.875rem] font-medium text-danger" data-testid="event-time-error">
+                {timeError}
+              </p>
+            )}
           </div>
         )}
       </div>
@@ -150,7 +166,7 @@ function EventForm({ ev, preset, resume, onDone }: { ev?: CalEvent; preset?: Par
             {d.recurrence && (
               <p className="mt-1.5 text-[0.875rem] text-ink-3">
                 {recurrenceLabel(d.recurrence, d.date)}
-                {ev?.recurrence && ' · 수정하면 모든 회차에 함께 적용돼요.'}
+                {ev?.recurrence && ' · 수정·삭제는 모든 회차에 함께 적용돼요.'}
               </p>
             )}
           </div>
@@ -193,7 +209,7 @@ function EventForm({ ev, preset, resume, onDone }: { ev?: CalEvent; preset?: Par
             <span className="hidden sm:inline">삭제</span>
           </Button>
         )}
-        <Button type="submit" className="flex-1" disabled={saving || !d.title.trim()} data-testid="event-save">
+        <Button type="submit" className="flex-1" disabled={blocked} data-testid="event-save">
           {slow ? '저장 중…' : ev ? '저장' : '일정 등록'}
         </Button>
       </div>
