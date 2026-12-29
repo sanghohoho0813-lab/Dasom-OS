@@ -1,6 +1,7 @@
 'use client';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { todayKst } from './dates';
+import { createRetryId } from './factory';
 
 /* ───────────── 공통 시계 (앱 전체에 interval 1개) ───────────── */
 let nowMs = 0;
@@ -106,6 +107,49 @@ export function useMounted() {
   const [m, setM] = useState(false);
   useEffect(() => setM(true), []);
   return m;
+}
+
+/** active가 잠깐(0.8초) 넘게 이어질 때만 true. 빠른 저장에서는 버튼 글자가 깜빡이지 않게 한다 */
+export function useSlow(active: boolean, ms = 800): boolean {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!active) return;
+    const t = window.setTimeout(() => setSlow(true), ms);
+    return () => {
+      window.clearTimeout(t);
+      setSlow(false);
+    };
+  }, [active, ms]);
+  return slow;
+}
+
+/**
+ * 작은 입력칸(단계·링크·연락처)의 저장을 한 번씩만 처리한다.
+ * - 저장이 끝나기 전에 또 누르면 무시한다(연타로 같은 항목이 두 번 생기지 않게).
+ * - 실패 뒤 같은 내용(content)을 다시 누르면 같은 번호(rowId)로 보낸다(앞 저장이 서버에 이미 도착해 있어도 하나만, D59).
+ */
+export function useSubmitOnce() {
+  const busy = useRef(false);
+  const [saving, setSaving] = useState(false);
+  const [retry] = useState(createRetryId);
+  const submit = useCallback(
+    async (content: string, run: (rowId: string) => Promise<boolean>, onSaved: () => void) => {
+      if (busy.current) return;
+      busy.current = true;
+      setSaving(true);
+      try {
+        if (await run(retry.idFor(content))) {
+          retry.saved(content);
+          onSaved();
+        }
+      } finally {
+        busy.current = false;
+        setSaving(false);
+      }
+    },
+    [retry],
+  );
+  return [submit, saving] as const;
 }
 
 /** 미리보기 프레임 안인지 (같은 출처의 기기 보기 iframe) */

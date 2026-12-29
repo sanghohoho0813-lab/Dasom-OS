@@ -32,6 +32,9 @@ export const demoPristineKey = (exp: DemoExperience) => `dasom:demo:v2:${exp}:pr
  */
 export const demoPresetAxKey = (exp: DemoExperience) => `dasom:demo:v2:${exp}:preset-ax`;
 
+/** 읽을 수 없게 된 기록의 원본. 새로 시작할 때 덮어써서 없어지지 않게 옮겨 둔다(7차, D61) */
+export const demoUnreadableKey = (exp: DemoExperience) => `dasom:demo:v2:${exp}:unreadable`;
+
 /** 이 브라우저에서 이 체험의 전체 백업 파일을 마지막으로 내려받은 시각(ISO). 데이터가 아니라 안내용 기록 */
 export const demoLastBackupKey = (exp: DemoExperience) => `dasom:demo:v2:${exp}:last-backup`;
 export function readDemoLastBackup(exp: DemoExperience): string | null {
@@ -249,9 +252,32 @@ export function createDemoRepo(opts: { experience?: DemoExperience; preset?: rea
       /* 표시 실패는 데이터에 영향 없음 */
     }
   };
+  let unreadable = false;
+  /** 저장된 것이 있는데 읽지 못하면, 처음 상태로 덮어쓰기 전에 원본을 옮겨 둔다 */
+  const keepUnreadable = () => {
+    const raw = localStorage.getItem(key);
+    if (!raw) return;
+    unreadable = true;
+    // 앞서 남겨 둔 원본이 있으면 그것은 그대로 두고 옆자리에 둔다
+    const first = demoUnreadableKey(experience);
+    const to = (localStorage.getItem(first) ?? raw) === raw ? first : `${first}-2`;
+    try {
+      localStorage.setItem(to, raw);
+    } catch {
+      // 두 벌을 둘 공간이 없으면 자리를 비우고 옮긴다. 그래도 안 되면 원래 자리에 되돌리고 멈춘다(덮어쓰지 않음)
+      localStorage.removeItem(key);
+      try {
+        localStorage.setItem(to, raw);
+      } catch (e) {
+        localStorage.setItem(key, raw);
+        throw new RepoError('저장된 기록을 읽지 못했어요. 기록을 지키기 위해 새로 시작하지 않았어요.', e);
+      }
+    }
+  };
   const ensure = (): DataSnapshot => {
     const s = read();
     if (s) return s;
+    keepUnreadable();
     if (experience === 'sample' && migrateV1(preset)) {
       const moved = read();
       if (moved) return moved;
@@ -264,6 +290,11 @@ export function createDemoRepo(opts: { experience?: DemoExperience; preset?: rea
   return {
     mode: 'demo',
     experience,
+    takeUnreadable() {
+      const v = unreadable;
+      unreadable = false;
+      return v;
+    },
     async load() {
       const s = ensure();
       const applied = readApplied(experience);

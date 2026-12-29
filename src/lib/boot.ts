@@ -77,6 +77,36 @@ export function loadPreset(): Promise<void> {
   return presetLoading;
 }
 
+/**
+ * DEMO 기록은 이 브라우저에만 있으므로, 저장 공간이 모자랄 때 브라우저가 지우지 않도록 '보존'을 요청한다(7차, D61).
+ * 사용자가 적은 기록이 있을 때만 한다. 거절되거나 지원하지 않아도 앱은 그대로 동작한다.
+ */
+async function askPersistentStorage() {
+  const { experience, tasks, events, notes } = useData.getState();
+  if (experience !== 'basic' || tasks.length + events.length + notes.length === 0) return;
+  try {
+    if (await navigator.storage?.persisted?.()) return;
+    await navigator.storage?.persist?.();
+  } catch {
+    /* 지원하지 않는 브라우저 */
+  }
+}
+
+/**
+ * 웹 글꼴은 글자 묶음별로 나뉘어 필요할 때 내려받는다. 연결이 끊긴 뒤 처음 나오는 안내 글자는 그때 받을 수 없어
+ * 일부 글자만 다른 글꼴로 보였다(7차) → 연결되어 있을 때 미리 받아 둔다.
+ */
+export const OFFLINE_NOTICE_TEXT =
+  '연결 안 됨 서버에 연결되지 않아요 연결하지 못하고 있어요. 지금 보이는 것은 방금 전 0123456789분 시간 일 불러온 기록이에요. 아직 기록을 불러오지 못했어요. ' +
+  '이 상태에서는 저장되지 않아요. 쓰던 내용은 이 기기에 임시로 남겨 두니, 연결된 뒤 이어서 저장해 주세요. 연결되면 자동으로 최신 기록을 다시 불러와요. ' +
+  '인터넷 연결이 불안정해 저장하지 못했어요. 삭제하지 못했어요. 잠시 뒤 다시 시도해 주세요. 인터넷 연결을 확인한 뒤 저장 중… ' +
+  '저장하지 않고 닫았어요 이어 쓰기 지우기 쓰다 만 내용이 있어요 쓰다 만 수정이 있어요 저장하지 못한 내용이 남아 있어요';
+
+function preloadOfflineGlyphs() {
+  // 화면이 그려진 뒤 한가할 때. 실패해도 기본 글꼴로 보일 뿐이다
+  window.setTimeout(() => void document.fonts?.load('16px "Noto Sans KR Variable"', OFFLINE_NOTICE_TEXT).catch(() => undefined), 1500);
+}
+
 export function ensureData() {
   if (dataStarted) return;
   dataStarted = true;
@@ -89,6 +119,7 @@ export function ensureData() {
     void Promise.all([first, loadPreset()]).then(() => {
       if (isBootPresetCustom()) void rebindDemoRepo();
     });
+    void first.then(askPersistentStorage);
     return;
   }
   if (!isSupabaseConfigured()) {
@@ -96,12 +127,18 @@ export function ensureData() {
     return;
   }
   void loadPreset(); // 첫 사용 안내(사업체 한 번에 등록)에서 쓴다
-  void initData(createSupabaseRepo(getSupabase())).then(() => {
+  // 처음 불러오기에 실패했다가 나중에 연결되어도(자동 재확인) 같은 순서로 화면 설정을 맞춘다
+  let adopted = false;
+  const adopt = () => {
     const st = useData.getState();
-    if (st.status !== 'ready') return;
+    if (adopted || st.status !== 'ready') return;
+    adopted = true;
     adoptServerPrefs(st.profile.preferences);
     bindServerSave((p) => void saveProfile({ preferences: p }));
-  });
+    preloadOfflineGlyphs();
+  };
+  useData.subscribe(adopt);
+  void initData(createSupabaseRepo(getSupabase())).then(adopt);
   // 다른 기기에서 바뀐 내용 반영: 화면으로 돌아올 때 + 1분마다(보이는 동안만)
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') void refreshData();

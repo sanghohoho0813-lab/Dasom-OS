@@ -1,13 +1,16 @@
 'use client';
 import { create } from 'zustand';
 import type { AIActionId } from './ai';
-import type { CalEvent, Id, Note, Task } from './types';
+import type { BusinessKind, CalEvent, Id, Note, Task } from './types';
 
 interface EditorState<T> {
   open: boolean;
   id?: Id;
   preset?: Partial<T>;
+  /** 저장하지 않고 닫은 내용(보관본의 번호)을 되살리며 열기(7차, D60) */
+  resume?: Id;
 }
+type OpenOpts = { resume?: Id };
 
 interface UIState {
   drawer: boolean;
@@ -15,7 +18,7 @@ interface UIState {
   task: EditorState<Task>;
   event: EditorState<CalEvent> & { date?: string };
   note: EditorState<Note>;
-  business: { open: boolean; id?: Id; preset?: { kind?: 'existing' | 'new_corp' } };
+  business: { open: boolean; id?: Id; preset?: { kind?: BusinessKind }; resume?: Id };
   ai: { open: boolean; actionId?: AIActionId };
 }
 
@@ -34,17 +37,17 @@ export const ui = {
   closeDrawer: () => useUI.setState({ drawer: false }),
   openSettings: () => useUI.setState({ settings: true }),
   closeSettings: () => useUI.setState({ settings: false }),
-  newTask: (preset?: Partial<Task>) => useUI.setState({ task: { open: true, preset } }),
-  editTask: (id: Id) => useUI.setState({ task: { open: true, id } }),
+  newTask: (preset?: Partial<Task>, o: OpenOpts = {}) => useUI.setState({ task: { open: true, preset, ...o } }),
+  editTask: (id: Id, o: OpenOpts = {}) => useUI.setState({ task: { open: true, id, ...o } }),
   closeTask: () => useUI.setState({ task: { open: false } }),
-  newEvent: (preset?: Partial<CalEvent>) => useUI.setState({ event: { open: true, preset } }),
-  editEvent: (id: Id, date?: string) => useUI.setState({ event: { open: true, id, date } }),
+  newEvent: (preset?: Partial<CalEvent>, o: OpenOpts = {}) => useUI.setState({ event: { open: true, preset, ...o } }),
+  editEvent: (id: Id, date?: string, o: OpenOpts = {}) => useUI.setState({ event: { open: true, id, date, ...o } }),
   closeEvent: () => useUI.setState({ event: { open: false } }),
-  newNote: (preset?: Partial<Note>) => useUI.setState({ note: { open: true, preset } }),
-  editNote: (id: Id) => useUI.setState({ note: { open: true, id } }),
+  newNote: (preset?: Partial<Note>, o: OpenOpts = {}) => useUI.setState({ note: { open: true, preset, ...o } }),
+  editNote: (id: Id, o: OpenOpts = {}) => useUI.setState({ note: { open: true, id, ...o } }),
   closeNote: () => useUI.setState({ note: { open: false } }),
-  newBusiness: (kind?: 'existing' | 'new_corp') => useUI.setState({ business: { open: true, preset: { kind } } }),
-  editBusiness: (id: Id) => useUI.setState({ business: { open: true, id } }),
+  newBusiness: (kind?: BusinessKind, o: OpenOpts = {}) => useUI.setState({ business: { open: true, preset: { kind }, ...o } }),
+  editBusiness: (id: Id, o: OpenOpts = {}) => useUI.setState({ business: { open: true, id, ...o } }),
   closeBusiness: () => useUI.setState({ business: { open: false } }),
   openAI: (actionId: AIActionId) => useUI.setState({ ai: { open: true, actionId } }),
   closeAI: () => useUI.setState({ ai: { open: false } }),

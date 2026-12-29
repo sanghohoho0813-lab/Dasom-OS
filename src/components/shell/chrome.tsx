@@ -6,6 +6,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { LayoutGrid, Menu, MonitorSmartphone, Plus, Settings2, X } from 'lucide-react';
+import { useGreeting } from '@/lib/greeting';
 import { NAV_ITEMS, activeNavId } from '@/lib/nav';
 import { useData } from '@/lib/store';
 import { ui, useUI } from '@/lib/ui';
@@ -222,6 +223,7 @@ export function NavDrawer() {
   const router = useRouter();
   const after = useRef<(() => void) | null>(null);
   const name = useDisplayName();
+  const greeting = useGreeting(); // 홈 인사말과 같은 문장
   return (
     <Overlay
       open={open}
@@ -245,7 +247,11 @@ export function NavDrawer() {
           <X size={22} aria-hidden="true" />
         </button>
       </div>
-      {name && <p className="px-6 pb-2 text-[0.9375rem] text-shell-muted">{name}님, 오늘도 차분하게 시작해요.</p>}
+      {name && greeting && (
+        <p className="px-6 pb-2 text-[0.9375rem] text-shell-muted" data-testid="drawer-greeting">
+          {name}님, {greeting}
+        </p>
+      )}
       <div className="no-scrollbar flex min-h-0 flex-1 flex-col overflow-y-auto px-3 pb-3">
         <NavList
           variant="drawer"

@@ -10,13 +10,15 @@ import { useRouter } from 'next/navigation';
 import { Archive, ChevronDown, ShieldAlert, Trash2 } from 'lucide-react';
 import { addBusiness, softDelete, updateBusiness } from '@/lib/actions';
 import { STARTBIZ_URL } from '@/lib/domain';
+import { useSlow } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { ui, useUI } from '@/lib/ui';
 import { BUSINESS_COLORS, BUSINESS_ICON_KEYS, type Business, type BusinessInfo, type BusinessKind, type BusinessStatus } from '@/lib/types';
 import { BIZ_COLORS, BIZ_ICONS, BIZ_ICON_LABEL } from '../biz/visual';
 import { Overlay } from '../ui/Overlay';
 import { Button, cx, TextArea, TextInput } from '../ui/primitives';
-import { ChoiceRow, Label } from './controls';
+import { ChoiceRow, Label, SaveLock, SHEET_FOOTER } from './controls';
+import { DraftNotice, useDraft } from './useDraft';
 import { useEditBase } from './useEditBase';
 
 const KIND_OPTIONS: { value: BusinessKind; label: string }[] = [
@@ -39,7 +41,19 @@ const INFO_FIELDS: { key: keyof BusinessInfo; label: string; placeholder?: strin
   { key: 'address', label: '주소' },
 ];
 
-function BusinessForm({ biz, kindPreset, onDone, onDeleted }: { biz?: Business; kindPreset?: BusinessKind; onDone: (id?: string) => void; onDeleted: () => void }) {
+function BusinessForm({
+  biz,
+  kindPreset,
+  resume,
+  onDone,
+  onDeleted,
+}: {
+  biz?: Business;
+  kindPreset?: BusinessKind;
+  resume?: string;
+  onDone: (id?: string) => void;
+  onDeleted: () => void;
+}) {
   const editing = !!biz;
   const [name, setName] = useState(biz?.name ?? '');
   const [shortName, setShortName] = useState(biz?.short_name ?? '');
@@ -52,7 +66,37 @@ function BusinessForm({ biz, kindPreset, onDone, onDeleted }: { biz?: Business; 
   const [showInfo, setShowInfo] = useState(() => !!biz && Object.values(biz.info ?? {}).some(Boolean));
   const [saving, setSaving] = useState(false);
   const statusTouched = useRef(editing);
-  const submitEdit = useEditBase('businesses', biz);
+  const slow = useSlow(saving);
+  const edit = useEditBase('businesses', biz);
+  const form = useMemo(
+    () => ({ name, short_name: shortName, kind, status, icon, color, external_ax_url: axUrl, info: info as Record<string, unknown> }),
+    [name, shortName, kind, status, icon, color, axUrl, info],
+  );
+  const draft = useDraft({
+    kind: 'businesses',
+    id: biz?.id,
+    form,
+    textKeys: ['name', 'short_name', 'external_ax_url', 'info'],
+    apply: (p) => {
+      if (p.name !== undefined) setName(p.name);
+      if (p.short_name !== undefined) setShortName(p.short_name);
+      if (p.kind) setKind(p.kind);
+      if (p.status) {
+        statusTouched.current = true;
+        setStatus(p.status);
+      }
+      if (p.icon) setIcon(p.icon);
+      if (p.color) setColor(p.color);
+      if (p.external_ax_url !== undefined) setAxUrl(p.external_ax_url);
+      if (p.info) {
+        setInfo(p.info as BusinessInfo);
+        if (Object.values(p.info).some(Boolean)) setShowInfo(true);
+      }
+    },
+    startFrom: edit.startFrom,
+    resume,
+    reopen: (uid) => (biz ? ui.editBusiness(biz.id, { resume: uid }) : ui.newBusiness(kindPreset, { resume: uid })),
+  });
 
   const save = async () => {
     if (saving || !name.trim()) return;
@@ -62,16 +106,15 @@ function BusinessForm({ biz, kindPreset, onDone, onDeleted }: { biz?: Business; 
       const s = String(v ?? '').trim().slice(0, k === 'memo' ? 2000 : 120);
       if (s) cleanInfo[k as keyof BusinessInfo] = s;
     }
+    let id = biz?.id;
     const payload = { name, short_name: shortName.trim() || null, kind, status, icon, color, external_ax_url: axUrl.trim() || null, info: cleanInfo };
-    if (editing) {
-      const ok = await submitEdit(payload, (patch, editor) => updateBusiness(biz!.id, patch, editor));
-      setSaving(false);
-      if (ok) onDone();
-    } else {
-      const saved = await addBusiness(payload);
-      setSaving(false);
-      if (saved) onDone(saved.id);
-    }
+    const ok = await draft.save(async () =>
+      editing
+        ? edit.submit(payload, (patch, editor) => updateBusiness(biz!.id, patch, editor))
+        : !!(id = (await addBusiness({ ...payload, id: draft.rowId() }))?.id),
+    );
+    setSaving(false);
+    if (ok && draft.isOpen()) onDone(editing ? undefined : id);
   };
 
   return (
@@ -83,6 +126,8 @@ function BusinessForm({ biz, kindPreset, onDone, onDeleted }: { biz?: Business; 
       className="space-y-5"
       data-testid="business-form"
     >
+      <SaveLock saving={saving} className="space-y-5">
+      <DraftNotice draft={draft} editing={editing} />
       <div className="grid gap-4 sm:grid-cols-[1fr_180px]">
         <div>
           <Label htmlFor="biz-name">사업체 이름</Label>
@@ -247,7 +292,8 @@ function BusinessForm({ biz, kindPreset, onDone, onDeleted }: { biz?: Business; 
         </p>
       )}
 
-      <div className="sticky bottom-0 -mx-5 flex gap-2 border-t border-line bg-surface px-5 pt-3 lg:-mx-6 lg:px-6">
+      </SaveLock>
+      <div className={SHEET_FOOTER}>
         {editing && (
           <>
             {biz!.status !== 'inactive' && (
@@ -270,7 +316,10 @@ function BusinessForm({ biz, kindPreset, onDone, onDeleted }: { biz?: Business; 
               data-testid="biz-delete"
               className="px-4"
               onClick={async () => {
-                if (await softDelete('businesses', biz!.id)) onDeleted();
+                if (await softDelete('businesses', biz!.id)) {
+                  draft.settle();
+                  onDeleted();
+                }
               }}
             >
               <span className="hidden sm:inline">삭제</span>
@@ -278,7 +327,7 @@ function BusinessForm({ biz, kindPreset, onDone, onDeleted }: { biz?: Business; 
           </>
         )}
         <Button type="submit" className="flex-1" disabled={saving || !name.trim()} data-testid="biz-save">
-          {editing ? '저장' : '사업체 등록'}
+          {slow ? '저장 중…' : editing ? '저장' : '사업체 등록'}
         </Button>
       </div>
     </form>
@@ -313,6 +362,7 @@ export function BusinessEditor() {
           key={`${key}:${st.id ?? 'new'}`}
           biz={biz}
           kindPreset={st.preset?.kind}
+          resume={st.resume}
           onDone={(newId) => {
             if (newId) after.current = () => router.push(`/businesses/${newId}`);
             ui.closeBusiness();

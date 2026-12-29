@@ -5,12 +5,10 @@
 import {
   addDays,
   diffDays,
-  dueInfo,
   endOfWeek,
   nextOccurrence,
   normalizeRecurrence,
   occurrencesBetween,
-  startOfWeek,
   todayKst,
 } from './dates';
 import type { Business, CalEvent, Id, ISODate, Milestone, PersonalScope, Task, TaskStatus } from './types';
@@ -168,6 +166,12 @@ export interface EventOccurrence {
   date: ISODate;
 }
 
+/** 일정마다 가장 가까운 한 번만. 매일·매주 반복 일정이 짧은 목록을 채워 다른 일정을 밀어내지 않게(7차) */
+export function firstOfEach(list: EventOccurrence[]): EventOccurrence[] {
+  const seen = new Set<string>();
+  return list.filter((o) => !seen.has(o.event.id) && !!seen.add(o.event.id));
+}
+
 export function expandEvents(events: CalEvent[], start: ISODate, end: ISODate): EventOccurrence[] {
   const out: EventOccurrence[] = [];
   for (const ev of alive(events)) {
@@ -187,10 +191,6 @@ export function expandEvents(events: CalEvent[], start: ISODate, end: ISODate): 
 /** 이번 주(월~일) 중 오늘 이후 남은 일정 */
 export function remainingWeekEvents(events: CalEvent[], today: ISODate): EventOccurrence[] {
   return expandEvents(events, today, endOfWeek(today));
-}
-
-export function weekRange(today: ISODate): { start: ISODate; end: ISODate } {
-  return { start: startOfWeek(today), end: endOfWeek(today) };
 }
 
 /* ───────────── 업무 목록 그룹 ───────────── */
@@ -391,13 +391,19 @@ export function safeNextPath(next: string | null | undefined): string {
 
 /* ───────────── 편집 충돌 보호 ───────────── */
 
-function stable(v: unknown): string {
-  if (v === undefined) return 'null';
+/** 저장할 때 서버·앱이 정리하는 차이(앞뒤 공백, 줄바꿈 표기, 빈 글자 ↔ 없음)는 같은 값으로 본다 */
+function tidy(v: unknown): unknown {
+  if (typeof v === 'string') return v.replace(/\r\n/g, '\n').trim() || null;
+  if (v === null || typeof v !== 'object' || Array.isArray(v)) return v ?? null;
+  return Object.fromEntries(Object.entries(v).filter(([, x]) => tidy(x) !== null));
+}
+
+function stable(raw: unknown): string {
+  const v = tidy(raw);
   if (v === null || typeof v !== 'object') return JSON.stringify(v);
   if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
   const o = v as Record<string, unknown>;
   return `{${Object.keys(o)
-    .filter((k) => o[k] !== undefined)
     .sort()
     .map((k) => `${JSON.stringify(k)}:${stable(o[k])}`)
     .join(',')}}`;

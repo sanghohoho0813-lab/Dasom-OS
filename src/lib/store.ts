@@ -7,8 +7,10 @@
  * - 같은 브라우저의 다른 탭/미리보기 프레임에는 BroadcastChannel로 변경을 알린다.
  */
 import { create } from 'zustand';
-import { AuthRequiredError, ConflictError, type Repository } from './repo/types';
+import { AuthRequiredError, ConflictError, NetworkError, type Repository } from './repo/types';
 import { toast } from './toast';
+import { claimLiveDrafts, clearDrafts, spaceOf } from './drafts';
+import { changedFields } from './domain';
 import { newId } from './factory';
 import type { AppMode, DataSnapshot, Id, Profile, RowByTable, TableName } from './types';
 import type { DemoExperience } from './repo/demoSeed';
@@ -23,6 +25,8 @@ export interface DataState extends DataSnapshot {
   /** DEMO일 때만: 기본 체험 / 예시 데이터 체험 */
   experience: DemoExperience | null;
   lastSyncedAt: string | null;
+  /** LIVE일 때만: 마지막 요청이 서버에 닿지 못함. 화면의 기록이 최신이 아닐 수 있음을 알린다 */
+  offline: boolean;
 }
 
 const emptySnapshot = (): DataSnapshot => ({
@@ -43,25 +47,59 @@ export const useData = create<DataState>(() => ({
   mode: null,
   experience: null,
   lastSyncedAt: null,
+  offline: false,
 }));
+
+/** 쓰던 내용을 임시 보관할 자리(drafts). 저장소가 정해지기 전에는 null */
+export function draftSpace(): string | null {
+  const { mode, experience } = useData.getState();
+  return mode ? spaceOf(mode, experience) : null;
+}
 
 let repo: Repository | null = null;
 const CLIENT_ID = newId();
 let channel: BroadcastChannel | null = null;
-let refreshing: Promise<void> | null = null;
+let refreshing: Promise<boolean> | null = null;
 
 export function getRepo(): Repository {
   if (!repo) throw new Error('저장소가 초기화되지 않았습니다.');
   return repo;
 }
 
+let leaving = false;
+/** 로그인이 풀렸으면 로그인 화면으로. 로그인하면 보던 화면으로 돌아오고, 쓰던 내용은 임시 보관함(drafts)에 남아 있다 */
 function handleAuth(e: unknown): boolean {
   if (e instanceof AuthRequiredError) {
+    if (leaving) return true;
+    leaving = true;
     toast('로그인이 만료되었어요. 다시 로그인해 주세요.', { tone: 'error' });
-    window.setTimeout(() => window.location.assign('/login'), 800);
+    window.setTimeout(() => {
+      const here = window.location.pathname + window.location.search;
+      window.location.assign(`/login?error=expired${here === '/' ? '' : `&next=${encodeURIComponent(here)}`}`);
+      leaving = false; // 뒤로가기로 이 화면이 그대로 되살아나도 다시 안내할 수 있게
+    }, 800);
     return true;
   }
   return false;
+}
+
+/* ───────────── 연결 상태(LIVE) ───────────── */
+const RECHECK_MS = 10_000;
+let recheck: ReturnType<typeof setTimeout> | null = null;
+
+/** 서버에 닿았는지 기록한다. 닿지 못했으면 잠시 뒤 스스로 다시 확인한다(화면이 보일 때만) */
+function markReached(reached: boolean) {
+  if (repo?.mode !== 'live') return;
+  if (useData.getState().offline === reached) useData.setState({ offline: !reached });
+  if (reached) {
+    if (recheck) clearTimeout(recheck);
+    recheck = null;
+  } else if (!recheck) {
+    recheck = setTimeout(() => {
+      recheck = null;
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') void refreshData();
+    }, RECHECK_MS);
+  }
 }
 
 export async function initData(r: Repository): Promise<void> {
@@ -69,9 +107,15 @@ export async function initData(r: Repository): Promise<void> {
   useData.setState({ status: 'loading', error: null, mode: r.mode, experience: r.experience ?? null });
   try {
     const snap = await r.load();
+    if (r.mode === 'live') claimLiveDrafts(snap.profile.user_id);
     useData.setState({ ...snap, status: 'ready', lastSyncedAt: new Date().toISOString() });
+    markReached(true);
+    if (r.takeUnreadable?.()) {
+      toast('저장된 기록을 읽지 못해 새로 시작했어요. 원본은 지우지 않고 이 브라우저에 따로 보관했어요.', { tone: 'error', duration: 15000 });
+    }
   } catch (e) {
     if (handleAuth(e)) return;
+    if (e instanceof NetworkError) markReached(false);
     useData.setState({ status: 'error', error: e instanceof Error ? e.message : '데이터를 불러오지 못했어요.' });
   }
   if (typeof BroadcastChannel !== 'undefined' && !channel) {
@@ -85,38 +129,77 @@ export async function initData(r: Repository): Promise<void> {
   }
 }
 
+/** 값이 같은 행은 이전 객체를 그대로 쓴다. 1분마다 다시 읽어도 바뀐 것이 없으면 화면을 다시 그리지 않는다 */
+export function reuseRows<R extends { id: Id }>(prev: R[], next: R[]): R[] {
+  const old = new Map(prev.map((r) => [r.id, r] as const));
+  let same = prev.length === next.length;
+  const out = next.map((n, i) => {
+    const o = old.get(n.id);
+    const keep = o && sameRow(o, n) ? o : n;
+    if (keep !== prev[i]) same = false;
+    return keep;
+  });
+  return same ? prev : out;
+}
+
+function sameRow(a: object, b: object): boolean {
+  const x = a as Record<string, unknown>;
+  const y = b as Record<string, unknown>;
+  const kx = Object.keys(x);
+  if (kx.length !== Object.keys(y).length) return false;
+  return kx.every((k) => x[k] === y[k] || (typeof x[k] === 'object' && x[k] !== null && JSON.stringify(x[k]) === JSON.stringify(y[k])));
+}
+
+/** 지금 읽는 동안 쓴 항목들. 읽어 온 것은 그 쓰기보다 옛것일 수 있다 */
+let writtenWhileReading: Set<string> | null = null;
+/** 읽는 동안의 쓰기가 끊겨 서버에 들어갔는지 모름 → 한 번 더 읽어 맞춘다 */
+let unsure = false;
+/** 다음에 서버 내용을 제대로 읽었을 때 한 번 실행할 일 */
+let afterSync: (() => void)[] = [];
+export function onNextSync(run: () => void) {
+  afterSync.push(run);
+}
+
 /**
- * 외부 변경(다른 기기·탭) 반영. 진행 중인 쓰기가 있으면 끝난 뒤 실행.
+ * 외부 변경(다른 기기·탭) 반영. 진행 중인 쓰기가 있으면 끝난 뒤 실행. 제대로 읽었으면 true.
  * fresh: 이미 진행 중인 읽기는 지금보다 먼저 시작했을 수 있으므로, 끝난 뒤 한 번 더 읽는다(충돌 직후 판단용).
  */
-export function refreshData(opts: { fresh?: boolean } = {}): Promise<void> {
-  if (!repo) return Promise.resolve();
+export function refreshData(opts: { fresh?: boolean } = {}): Promise<boolean> {
+  if (!repo) return Promise.resolve(false);
   if (refreshing) return opts.fresh ? refreshing.then(() => refreshData()) : refreshing;
   refreshing = (async () => {
+    let ok = false;
     try {
       await Promise.all([...queues.values()].map((p) => p.catch(() => undefined)));
+      writtenWhileReading = new Set(queues.keys());
+      unsure = false;
       const snap = await repo!.load();
-      // 불러오는 사이 시작된 쓰기(아직 서버 확정 전)는 화면의 낙관적 값을 유지한다
-      const pending = new Set(queues.keys());
-      if (pending.size) {
-        const cur = useData.getState();
-        for (const t of SYNC_TABLES) {
-          const local = (cur[t] as RowByTable[typeof t][]).filter((r) => pending.has(r.id));
-          (snap as unknown as Record<TableName, unknown[]>)[t] = [
-            ...(snap[t] as RowByTable[typeof t][]).filter((r) => !pending.has(r.id)),
-            ...local,
-          ];
-        }
+      // 읽는 동안 쓴 것은(끝난 것도) 화면의 값을 유지한다. 방금 완료한 업무가 옛 상태로 되돌아가 보이지 않게
+      const pending = writtenWhileReading;
+      const cur = useData.getState();
+      const tables = snap as unknown as Record<TableName, { id: Id }[]>;
+      for (const t of SYNC_TABLES) {
+        const mine = cur[t] as { id: Id }[];
+        const next = pending.size ? [...tables[t].filter((r) => !pending.has(r.id)), ...mine.filter((r) => pending.has(r.id))] : tables[t];
+        tables[t] = reuseRows(mine, next);
       }
+      if (pending.has('profile') || sameRow(cur.profile, snap.profile)) snap.profile = cur.profile;
       useData.setState({ ...snap, status: 'ready', error: null, lastSyncedAt: new Date().toISOString() });
+      markReached(true);
+      ok = true;
     } catch (e) {
+      if (e instanceof NetworkError) markReached(false);
       if (!handleAuth(e)) {
         // 조용한 동기화 실패는 화면을 막지 않는다
         console.warn('[dasom] refresh failed', e);
       }
     } finally {
       refreshing = null;
+      writtenWhileReading = null;
     }
+    if (ok && unsure) void refreshData();
+    else if (ok) for (const run of afterSync.splice(0)) run();
+    return ok;
   })();
   return refreshing;
 }
@@ -169,6 +252,7 @@ function enqueue<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = queues.get(key) ?? Promise.resolve();
   const next = prev.catch(() => undefined).then(fn);
   queues.set(key, next);
+  writtenWhileReading?.add(key);
   next.finally(() => {
     if (queues.get(key) === next) queues.delete(key);
   }).catch(() => undefined);
@@ -195,23 +279,42 @@ export interface EditorSave {
 
 function failToast(e: unknown) {
   if (handleAuth(e)) return;
+  if (e instanceof NetworkError) {
+    markReached(false);
+    unsure = true;
+  }
   if (e instanceof ConflictError) {
     toast('다른 기기에서 먼저 바뀐 내용이 있어 최신 상태로 불러왔어요.', { tone: 'error' });
-    void refreshData();
+    void refreshData({ fresh: true });
     return;
   }
   toast(e instanceof Error && e.message ? e.message : '저장하지 못했어요. 다시 시도해 주세요.', { tone: 'error' });
 }
 
-export async function createRow<T extends TableName>(table: T, row: RowByTable[T]): Promise<RowByTable[T] | null> {
-  setRows(table, (rows) => [...rows, row]);
+/** 사용자가 적은 글(제목·내용·이름·메모)이 같은지 */
+function sameText(a: object, b: object): boolean {
+  const pick = (o: object) => Object.fromEntries(['title', 'body', 'name', 'memo'].map((k) => [k, (o as Record<string, unknown>)[k]]));
+  return Object.keys(changedFields(pick(a), pick(b))).length === 0;
+}
+
+export async function createRow<T extends TableName>(table: T, input: RowByTable[T]): Promise<RowByTable[T] | null> {
+  // 같은 번호의 항목이 이미 있다 = 앞의 저장이 실은 들어갔다(응답만 못 받음)
+  const have = getRow(table, input.id);
+  // 그 뒤에 고치거나 지웠으면 덮어쓰지 않는다: 글이 같으면 이미 저장된 것이고, 다르면 새 항목으로 만든다
+  const touched = !!have && (!!have.deleted_at || have.version > 1);
+  if (touched && !have.deleted_at && sameText(have, input)) return have;
+  const row = touched ? { ...input, id: newId() } : input;
+  // 화면에 두 번 보이지 않게 바꿔 넣는다
+  setRows(table, (rows) => [...rows.filter((r) => r.id !== row.id), row]);
   try {
     const saved = await enqueue(row.id, () => getRepo().insert(table, row));
     setRows(table, (rows) => rows.map((r) => (r.id === row.id ? ({ ...r, ...saved } as RowByTable[T]) : r)));
+    markReached(true);
     notifyChanged();
     return saved;
   } catch (e) {
-    setRows(table, (rows) => rows.filter((r) => r.id !== row.id));
+    // 앞의 저장이 들어가 있던 항목이면 서버에 있는 그대로 되돌린다(화면에서 사라지지 않게)
+    setRows(table, (rows) => [...rows.filter((r) => r.id !== row.id), ...(have && have.id === row.id ? [have] : [])]);
     failToast(e);
     return null;
   }
@@ -238,6 +341,7 @@ export async function patchRow<T extends TableName>(
         rows.map((r) => (r.id === id ? ({ ...r, version: saved.version, updated_at: saved.updated_at } as RowByTable[T]) : r)),
       );
     });
+    markReached(true);
     notifyChanged();
     return true;
   } catch (e) {
@@ -253,34 +357,44 @@ export async function patchRow<T extends TableName>(
   }
 }
 
-export async function purgeRow(table: TableName, id: Id): Promise<boolean> {
+/** silent: 앱이 스스로 정리하는 것이라 실패해도 알리지 않는다 */
+export async function purgeRow(table: TableName, id: Id, opts: { silent?: boolean } = {}): Promise<boolean> {
   const before = getRow(table, id);
   setRows(table, (rows) => rows.filter((r) => r.id !== id));
   try {
     await enqueue(id, () => getRepo().remove(table, id));
     if (table === 'businesses') {
       // 하위 항목 정리 결과를 서버 기준으로 다시 불러온다
-      await refreshData();
+      await refreshData({ fresh: true });
     }
     notifyChanged();
     return true;
   } catch (e) {
     if (before) setRows(table, (rows) => [...rows, before as never]);
-    failToast(e);
+    if (!opts.silent) failToast(e);
     return false;
   }
 }
 
-export async function saveProfile(next: Partial<Profile>): Promise<void> {
-  const cur = useData.getState().profile;
-  const merged = { ...cur, ...next };
-  useData.setState({ profile: merged });
+/** 바꾼 칸만 보낸다: 이 기기가 들고 있던 옛 이름·화면 설정으로 다른 기기의 변경을 덮어쓰지 않게(7차). 저장했으면 true */
+export async function saveProfile(next: Partial<Pick<Profile, 'display_name' | 'preferences'>>): Promise<boolean> {
+  const before = useData.getState().profile;
+  useData.setState({ profile: { ...before, ...next } });
   try {
-    const saved = await enqueue('profile', () => getRepo().saveProfile(merged));
-    useData.setState({ profile: { ...merged, version: saved.version, updated_at: saved.updated_at } });
+    const saved = await enqueue('profile', () => getRepo().saveProfile({ ...useData.getState().profile, ...next }, next));
+    useData.setState((s) => ({ profile: { ...s.profile, version: saved.version, updated_at: saved.updated_at } }));
     notifyChanged();
+    return true;
   } catch (e) {
+    useData.setState((s) => ({
+      profile: {
+        ...s.profile,
+        ...(next.display_name !== undefined && s.profile.display_name === next.display_name ? { display_name: before.display_name } : {}),
+        ...(next.preferences !== undefined && s.profile.preferences === next.preferences ? { preferences: before.preferences } : {}),
+      },
+    }));
     failToast(e);
+    return false;
   }
 }
 
@@ -293,6 +407,7 @@ export async function resetDemo(): Promise<DemoResetTicket | null> {
   if (r.mode !== 'demo' || !r.reset) return null;
   await Promise.all([...queues.values()].map((p) => p.catch(() => undefined)));
   const token = (await r.reset()) ?? null;
+  clearDrafts(spaceOf('demo', r.experience));
   await refreshData();
   notifyChanged();
   return { experience: r.experience ?? 'basic', token };
@@ -310,6 +425,7 @@ export async function importDemoBackup(tables: Omit<DataSnapshot, 'profile'>, di
   const profile = useData.getState().profile;
   try {
     const token = (await r.replaceAll({ ...tables, profile: { ...profile, display_name: displayName || profile.display_name } })) ?? null;
+    clearDrafts(spaceOf('demo', r.experience));
     // 열려 있던 편집기가 바뀌기 전 항목을 가리킨 채 저장하지 않도록 닫는다
     useUI.setState({ task: { open: false }, event: { open: false }, note: { open: false }, business: { open: false }, ai: { open: false } });
     await refreshData();

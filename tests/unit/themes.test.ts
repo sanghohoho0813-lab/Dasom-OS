@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { THEMES, buildThemeCss, DEFAULT_THEME } from '@/lib/themes';
+import { THEMES, buildThemeCss, DEFAULT_THEME, shellLabelOf } from '@/lib/themes';
 
 function lum(hex: string) {
   const n = hex.replace('#', '');
@@ -29,5 +29,6 @@ describe('테마 시스템', () => {
     expect(contrast(t.softFg, t.activeBg)).toBeGreaterThanOrEqual(4.5); // 선택 상태
     expect(contrast(t.softFg, '#FFFFFF')).toBeGreaterThanOrEqual(4.5); // 링크·강조 글자
     expect(contrast('#1E1C23', t.canvas)).toBeGreaterThanOrEqual(4.5); // 본문
+    expect(contrast(shellLabelOf(t), t.tokens.shell)).toBeGreaterThanOrEqual(4.5); // 메뉴의 작은 제목
   });
 });

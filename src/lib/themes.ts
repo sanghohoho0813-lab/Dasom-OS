@@ -49,6 +49,9 @@ export interface ThemeDef {
   ctlEdge?: string;
 }
 
+/** 메뉴의 작은 제목('사업체 바로가기' 등) 색. 작은 글자이므로 배경과 4.5:1 이상(7차: 밝은 셸 3.6 → 5.4) */
+export const shellLabelOf = (t: Pick<ThemeDef, 'shellDark'>): string => (t.shellDark ? '#AEB7C3' : '#6B6871');
+
 export const THEMES: ThemeDef[] = [
   {
     id: 'lavender',
@@ -204,7 +207,7 @@ function themeVars(t: ThemeDef): string {
   const k = t.tokens;
   const shellFg = t.shellDark ? '#FFFFFF' : '#2A2732';
   const shellMuted = t.shellDark ? '#E5E7EB' : '#5F5A69';
-  const shellLabel = t.shellDark ? '#AEB7C3' : '#8A8594';
+  const shellLabel = shellLabelOf(t);
   const shellActiveBg = t.shellDark ? 'rgba(255,255,255,0.14)' : t.activeBg;
   const shellActiveFg = t.shellDark ? '#FFFFFF' : t.softFg;
   const shellBorder = t.shellDark ? 'rgba(255,255,255,0.10)' : '#ECEAE6';

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   businessProgress,
+  expandEvents,
+  firstOfEach,
   groupOpenTasks,
   nextRecurringDue,
   noteToTaskTitle,
@@ -12,7 +14,7 @@ import {
   topPriorities,
   waitingInfo,
 } from '@/lib/domain';
-import { makeMilestone, makeTask } from '@/lib/factory';
+import { makeEvent, makeMilestone, makeTask } from '@/lib/factory';
 import { objectParticle } from '@/lib/actions';
 
 const TODAY = '2026-12-10';
@@ -111,5 +113,18 @@ describe('입력 검증', () => {
     expect(objectParticle('업무')).toBe('를');
     expect(objectParticle('일정')).toBe('을');
     expect(objectParticle('연락처')).toBe('를');
+  });
+});
+
+describe('짧은 일정 목록: 일정마다 가장 가까운 한 번(7차)', () => {
+  it('매일 반복 일정이 있어도 뒤쪽의 한 번짜리 일정이 밀려나지 않는다', () => {
+    const daily = makeEvent({ title: '매일 점검', date: '2026-01-01', recurrence: { freq: 'daily', interval: 1 } });
+    const once = makeEvent({ title: '계약 갱신 미팅', date: '2026-05-20' });
+    const past = makeEvent({ title: '지난 일정', date: '2026-01-05' });
+    const out = firstOfEach(expandEvents([daily, once, past], '2026-03-02', '2026-05-31'));
+    expect(out.map((o) => [o.event.title, o.date])).toEqual([
+      ['매일 점검', '2026-03-02'],
+      ['계약 갱신 미팅', '2026-05-20'],
+    ]);
   });
 });

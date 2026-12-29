@@ -2,8 +2,8 @@
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { useState } from 'react';
-import { ChevronRight, Cloud, HardDrive, Smartphone } from 'lucide-react';
-import { formatClock } from '@/lib/dates';
+import { ChevronRight, Cloud, CloudOff, HardDrive, Smartphone } from 'lucide-react';
+import { formatClock, relativeTime } from '@/lib/dates';
 import { useNow } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { NAV_ITEMS, activeNavId } from '@/lib/nav';
@@ -57,11 +57,12 @@ export function HeaderClock({ className }: { className?: string }) {
 export function ModeBadge({ compact }: { compact?: boolean }) {
   const mode = useData((s) => s.mode);
   const exp = useData((s) => s.experience);
+  const offline = useData((s) => s.offline);
   const [open, setOpen] = useState(false);
   if (!mode) return null;
   const demo = mode === 'demo';
   const sample = demo && exp === 'sample';
-  const label = demo ? (sample ? (compact ? 'DEMO · 예시' : 'DEMO · 예시 데이터') : compact ? 'DEMO · 기본' : 'DEMO · 기본 체험') : compact ? '실제 운영' : '실제 운영 데이터';
+  const label = offline ? '연결 안 됨' : demo ? (sample ? (compact ? 'DEMO · 예시' : 'DEMO · 예시 데이터') : compact ? 'DEMO · 기본' : 'DEMO · 기본 체험') : compact ? '실제 운영' : '실제 운영 데이터';
   return (
     <>
       <button
@@ -70,26 +71,39 @@ export function ModeBadge({ compact }: { compact?: boolean }) {
         aria-haspopup="dialog"
         data-testid="mode-badge"
         data-experience={demo ? (exp ?? 'basic') : undefined}
-        title={demo ? '이 브라우저에만 저장돼요. 눌러서 자세히 보기' : '서버에 저장돼요. 눌러서 자세히 보기'}
+        data-offline={offline || undefined}
+        title={demo ? '이 브라우저에만 저장돼요. 눌러서 자세히 보기' : offline ? '서버에 연결하지 못하고 있어요. 눌러서 자세히 보기' : '서버에 저장돼요. 눌러서 자세히 보기'}
         className={cx(
           'press relative inline-flex min-h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[0.8125rem] font-bold',
           // 보이는 크기는 작게, 누르는 영역은 44px
           'after:absolute after:-inset-x-1 after:-inset-y-2 after:content-[""]',
-          demo ? 'bg-warning-soft text-warning' : 'bg-success-soft text-success',
+          demo || offline ? 'bg-warning-soft text-warning' : 'bg-success-soft text-success',
         )}
       >
-        <span className={cx('h-1.5 w-1.5 rounded-full', demo ? 'bg-warning' : 'bg-success')} aria-hidden="true" />
+        <span className={cx('h-1.5 w-1.5 rounded-full', demo || offline ? 'bg-warning' : 'bg-success')} aria-hidden="true" />
         {label}
       </button>
-      <ModeInfo open={open} onClose={() => setOpen(false)} demo={demo} />
+      <ModeInfo open={open} onClose={() => setOpen(false)} demo={demo} offline={offline} />
     </>
   );
 }
 
-function ModeInfo({ open, onClose, demo }: { open: boolean; onClose: () => void; demo: boolean }) {
+function ModeInfo({ open, onClose, demo, offline }: { open: boolean; onClose: () => void; demo: boolean; offline: boolean }) {
   const router = useRouter();
   const after = useOverlayAfterClose();
-  const lines = demo
+  const syncedAt = useData((s) => s.lastSyncedAt);
+  const lines = offline
+    ? [
+        {
+          icon: CloudOff,
+          text: syncedAt
+            ? `서버에 연결하지 못하고 있어요. 지금 보이는 것은 ${relativeTime(syncedAt)} 불러온 기록이에요.`
+            : '서버에 연결하지 못해 아직 기록을 불러오지 못했어요.',
+        },
+        { icon: HardDrive, text: '이 상태에서는 저장되지 않아요. 쓰던 내용은 이 기기에 임시로 남겨 두니, 연결된 뒤 이어서 저장해 주세요.' },
+        { icon: Cloud, text: '연결되면 자동으로 최신 기록을 다시 불러와요.' },
+      ]
+    : demo
     ? [
         { icon: HardDrive, text: '지금은 체험(DEMO)이에요. 업무·일정·메모는 이 기기의 이 브라우저에만 저장돼요.' },
         { icon: Smartphone, text: '그래서 휴대폰에서 적은 내용은 PC에 보이지 않아요. 반대도 같아요.' },
@@ -100,7 +114,7 @@ function ModeInfo({ open, onClose, demo }: { open: boolean; onClose: () => void;
         { icon: Smartphone, text: '다른 기기에서 바꾼 내용은 화면으로 돌아오거나 1분마다 자동으로 반영돼요.' },
       ];
   return (
-    <Overlay open={open} onClose={onClose} title={demo ? '이 기록은 이 브라우저에만 있어요' : '서버에 저장되는 실제 기록이에요'} testId="mode-info" afterCloseRef={after}>
+    <Overlay open={open} onClose={onClose} title={offline ? '서버에 연결되지 않아요' : demo ? '이 기록은 이 브라우저에만 있어요' : '서버에 저장되는 실제 기록이에요'} testId="mode-info" afterCloseRef={after}>
       <ul className="space-y-3.5 pb-1">
         {lines.map((l) => (
           <li key={l.text} className="flex items-start gap-3">

@@ -13,11 +13,11 @@ import {
   noteToTaskTitle,
   safeUrl,
 } from './domain';
-import { makeBusiness, makeContact, makeEvent, makeLink, makeMilestone, makeNote, makeTask } from './factory';
-import { createRow, patchRow, purgeRow, refreshData, saveProfile, useData, type EditorSave } from './store';
+import { deriveId, makeBusiness, makeContact, makeEvent, makeLink, makeMilestone, makeNote, makeTask } from './factory';
+import { createRow, onNextSync, patchRow, purgeRow, refreshData, saveProfile, useData, type EditorSave } from './store';
 import { toast } from './toast';
 import { planPresetRegistration, type PresetChoice } from './onboard';
-import type { PresetBusiness } from './preset';
+import { nameKey, type PresetBusiness } from './preset';
 import type {
   BizLink,
   Business,
@@ -37,7 +37,13 @@ const state = () => useData.getState();
 
 /* ───────────── 업무 ───────────── */
 
-export type TaskInput = Partial<Omit<Task, 'id' | 'version' | 'created_at' | 'updated_at' | 'deleted_at'>> & {
+/**
+ * 새로 만들 때 화면이 정한 번호(id). 저장에 실패해 같은 화면에서 다시 누르면 같은 번호로 보내므로,
+ * 앞의 저장이 서버에 이미 도착해 있어도 같은 항목이 두 번 생기지 않는다(7차, D59).
+ */
+type WithId = { id?: Id };
+
+export type TaskInput = WithId & Partial<Omit<Task, 'id' | 'version' | 'created_at' | 'updated_at' | 'deleted_at'>> & {
   title: string;
 };
 
@@ -104,6 +110,14 @@ export async function updateTask(id: Id, patch: Partial<Task>, editor?: EditorSa
 /** 같은 업무를 동시에 두 번 완료 처리하지 않도록(연타·느린 네트워크) 진행 중인 id */
 const completing = new Set<Id>();
 
+/** 앱이 스스로 만드는 업무의 번호. 같은 일(seed)이면 언제 다시 해도 같다. 지운 적이 있으면 다음 번호를 쓴다 */
+function taskIdFor(seed: string): Id {
+  for (let n = 0; ; n++) {
+    const id = deriveId(`${seed}#${n}`);
+    if (!state().tasks.find((t) => t.id === id)?.deleted_at) return id;
+  }
+}
+
 export async function completeTask(id: Id, extra: Partial<Task> = {}, editor?: EditorSave): Promise<boolean> {
   if (completing.has(id)) return false;
   completing.add(id);
@@ -123,6 +137,7 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSav
     const nextDue = nextRecurringDue(merged, todayKst());
     if (nextDue) {
       spawned = makeTask({
+        id: taskIdFor(`${id}:next:${nextDue}`),
         title: merged.title,
         memo: merged.memo,
         business_id: merged.business_id,
@@ -135,7 +150,12 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSav
     }
   }
   // 다음 회차를 먼저 저장해야 완료 업무가 참조(FK)할 수 있다
-  if (spawned && !(await createRow('tasks', spawned))) return false;
+  // 앞서 만들어 두었다가 사용자가 이미 고친 다음 회차가 있으면 그대로 잇는다
+  const ready = spawned && state().tasks.find((x) => x.id === spawned!.id && x.version > 1);
+  if (spawned && !ready && !(await createRow('tasks', spawned))) {
+    await tidyNext(id, spawned.id);
+    return false;
+  }
   const ok = await patchRow(
     'tasks',
     id,
@@ -147,13 +167,29 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSav
     editor,
   );
   if (!ok) {
-    if (spawned) await purgeRow('tasks', spawned.id);
+    if (spawned) await tidyNext(id, spawned.id);
     return false;
   }
   toast(spawned ? `완료했어요 · 다음 반복 ${formatShortDate(spawned.due_on!, todayKst())} 등록` : '완료했어요', {
     action: { label: '되돌리기', onClick: () => void reopenTask(id) },
   });
   return true;
+}
+
+/**
+ * 완료하지 못했을 때, 먼저 만들어 둔 다음 회차를 정리한다.
+ * 응답을 못 받은 것과 저장되지 않은 것은 다르다. 서버에는 완료로 들어갔는데 다음 회차를 지우면 반복이 끊기므로,
+ * 서버 내용을 다시 읽어 '완료되지 않은 것'이 확실할 때만 지운다. 지금 읽을 수 없으면 다시 연결됐을 때 한다.
+ */
+async function tidyNext(taskId: Id, nextId: Id) {
+  const run = async () => {
+    const t = state().tasks.find((x) => x.id === taskId);
+    const next = state().tasks.find((x) => x.id === nextId);
+    if (!next || next.version > 1 || (t?.status === 'done' && t.spawned_task_id === nextId)) return;
+    await purgeRow('tasks', nextId, { silent: true });
+  };
+  if (await refreshData({ fresh: true })) await run();
+  else onNextSync(() => void (completing.has(taskId) || run()));
 }
 
 export async function reopenTask(id: Id, status: TaskStatus = 'todo', extra: Partial<Task> = {}, editor?: EditorSave): Promise<boolean> {
@@ -219,7 +255,7 @@ export async function purge(table: TableName, id: Id): Promise<boolean> {
 
 /* ───────────── 일정 ───────────── */
 
-export type EventInput = Partial<Omit<CalEvent, 'id' | 'version' | 'created_at' | 'updated_at' | 'deleted_at'>> & {
+export type EventInput = WithId & Partial<Omit<CalEvent, 'id' | 'version' | 'created_at' | 'updated_at' | 'deleted_at'>> & {
   title: string;
   date: string;
 };
@@ -284,19 +320,32 @@ export async function updateNote(id: Id, patch: Partial<Note>, editor?: EditorSa
   return patchRow('notes', id, clean, editor);
 }
 
+/** 전환 중인 메모(연타 방지) */
+const converting = new Set<Id>();
+
 export async function convertNoteToTask(noteId: Id): Promise<Task | null> {
+  if (converting.has(noteId)) return null;
+  converting.add(noteId);
+  try {
+    return await convertNoteOnce(noteId);
+  } finally {
+    converting.delete(noteId);
+  }
+}
+
+async function convertNoteOnce(noteId: Id): Promise<Task | null> {
   const n = state().notes.find((x) => x.id === noteId);
   if (!n) return null;
-  if (n.converted_task_id) {
-    const existing = state().tasks.find((t) => t.id === n.converted_task_id && !t.deleted_at);
-    if (existing) {
-      toast('이미 업무로 전환된 메모예요.');
-      return existing;
-    }
+  // 업무는 만들어졌는데 메모의 '전환됨' 표시만 저장하지 못한 경우도 같은 업무로 본다(다시 눌러도 두 번 생기지 않게)
+  const existing = state().tasks.find((t) => !t.deleted_at && (t.id === n.converted_task_id || t.source_note_id === n.id));
+  if (existing) {
+    if (n.converted_task_id !== existing.id) await patchRow('notes', noteId, { converted_task_id: existing.id });
+    toast('이미 업무로 전환된 메모예요.', { tone: 'info' });
+    return existing;
   }
   const { title, memo } = noteToTaskTitle(n.body);
   if (!title) return null;
-  const task = makeTask({ title, memo, business_id: n.business_id, scope: n.scope, source_note_id: n.id });
+  const task = makeTask({ id: taskIdFor(`${n.id}:task`), title, memo, business_id: n.business_id, scope: n.scope, source_note_id: n.id });
   const saved = await createRow('tasks', task);
   if (!saved) return null;
   await patchRow('notes', noteId, { converted_task_id: saved.id });
@@ -306,7 +355,7 @@ export async function convertNoteToTask(noteId: Id): Promise<Task | null> {
 
 /* ───────────── 사업체 ───────────── */
 
-export type BusinessInput = Partial<Omit<Business, 'id' | 'version' | 'created_at' | 'updated_at' | 'deleted_at'>> & {
+export type BusinessInput = WithId & Partial<Omit<Business, 'id' | 'version' | 'created_at' | 'updated_at' | 'deleted_at'>> & {
   name: string;
 };
 
@@ -332,14 +381,49 @@ export async function addBusiness(input: BusinessInput): Promise<Business | null
   const saved = await createRow('businesses', biz);
   if (!saved) return null;
   // 신설법인: 핵심 4단계 + 온라인 법인설립시스템 링크 (상세 업무는 사용자가 직접 등록)
-  if (saved.kind === 'new_corp') {
-    for (const [i, title] of NEW_CORP_STEPS.entries()) {
-      await createRow('milestones', makeMilestone({ business_id: saved.id, title, sort_order: i }));
-    }
-    await createRow('links', makeLink({ business_id: saved.id, title: '온라인 법인설립시스템', url: STARTBIZ_URL, kind: 'official' }));
-  }
-  toast('사업체를 등록했어요');
+  const failed = saved.kind === 'new_corp' ? await saveChildren(newCorpRows(saved.id)) : [];
+  if (failed.length) childFailToast('사업체는 등록했지만 ', failed);
+  else toast('사업체를 등록했어요');
   return saved;
+}
+
+type ChildRow = { table: 'milestones'; row: Milestone } | { table: 'links'; row: BizLink };
+
+/** 번호를 사업체 번호에서 정하므로, 끊겨서 다시 등록해도 단계·링크가 두 벌 생기지 않는다 */
+function newCorpRows(bizId: Id): ChildRow[] {
+  return [
+    ...NEW_CORP_STEPS.map(
+      (title, i): ChildRow => ({ table: 'milestones', row: makeMilestone({ id: deriveId(`${bizId}:step:${i}`), business_id: bizId, title, sort_order: i }) }),
+    ),
+    { table: 'links', row: makeLink({ id: deriveId(`${bizId}:startbiz`), business_id: bizId, title: '온라인 법인설립시스템', url: STARTBIZ_URL, kind: 'official' }) },
+  ];
+}
+
+/** 저장하지 못한 것만 돌려준다 */
+async function saveChildren(rows: readonly ChildRow[]): Promise<ChildRow[]> {
+  const failed: ChildRow[] = [];
+  for (const c of rows) {
+    if ((state()[c.table] as { id: Id }[]).some((r) => r.id === c.row.id)) continue; // 이미 들어가 있음(지운 것도 되살리지 않는다)
+    if (!(c.table === 'milestones' ? await createRow('milestones', c.row) : await createRow('links', c.row))) failed.push(c);
+  }
+  return failed;
+}
+
+function childFailToast(before: string, failed: readonly ChildRow[]) {
+  toast(`${before}${failed.length}건을 저장하지 못했어요.`, {
+    tone: 'error',
+    duration: 12000,
+    action: {
+      label: '다시 시도',
+      onClick: () =>
+        void (async () => {
+          await refreshData({ fresh: true });
+          const left = await saveChildren(failed);
+          if (left.length) childFailToast('', left);
+          else toast('빠졌던 항목을 저장했어요');
+        })(),
+    },
+  });
 }
 
 /**
@@ -347,50 +431,53 @@ export async function addBusiness(input: BusinessInput): Promise<Business | null
  * 업무·일정·메모 같은 예시 데이터는 만들지 않는다.
  */
 let registering = false;
-type ChildRow = { table: 'milestones'; row: Milestone } | { table: 'links'; row: BizLink };
+/** 저장하지 못한 것. '다시 시도'는 같은 번호로 다시 보내므로, 앞의 저장이 실은 들어갔어도 두 벌이 생기지 않는다 */
+interface PresetRetry {
+  businesses: readonly Business[];
+  children: readonly ChildRow[];
+}
 
 export async function registerPresetBusinesses(
   preset: readonly PresetBusiness[],
   choices: readonly PresetChoice[],
-  retryRows: readonly ChildRow[] = [],
+  retry?: PresetRetry,
 ): Promise<{ created: number; skipped: string[]; failed: number } | null> {
   if (registering) return null;
   registering = true;
   try {
     // 다른 기기에서 이미 등록했을 수 있으므로, 중복 판단 전에 서버의 최신 목록을 다시 읽는다
-    await refreshData();
-    const plan = planPresetRegistration(preset, choices, state().businesses);
-    const failedRows: ChildRow[] = [];
-    const saveChild = async (c: ChildRow) => {
-      const ok = c.table === 'milestones' ? await createRow('milestones', c.row) : await createRow('links', c.row);
-      if (!ok) failedRows.push(c);
-    };
-    // 지난번에 사업체는 만들어졌지만 단계·링크 저장에 실패한 것부터 다시 저장
-    for (const c of retryRows) await saveChild(c);
+    await refreshData({ fresh: true });
+    const known = state().businesses;
+    const plan = retry ? null : planPresetRegistration(preset, choices, known);
+    const businesses = plan
+      ? plan.businesses
+      : retry!.businesses.filter((b) => !known.some((x) => x.id !== b.id && !x.deleted_at && nameKey(x.name) === nameKey(b.name)));
+    const children: readonly ChildRow[] = plan
+      ? [...plan.milestones.map((row) => ({ table: 'milestones' as const, row })), ...plan.links.map((row) => ({ table: 'links' as const, row }))]
+      : retry!.children;
+    const failedBiz: Business[] = [];
     let created = 0;
-    let failedBiz = 0;
-    for (const b of plan.businesses) {
-      const saved = await createRow('businesses', b);
-      if (!saved) {
-        failedBiz++;
-        continue;
-      }
-      created++;
-      for (const m of plan.milestones.filter((x) => x.business_id === b.id)) await saveChild({ table: 'milestones', row: m });
-      for (const l of plan.links.filter((x) => x.business_id === b.id)) await saveChild({ table: 'links', row: l });
+    for (const b of businesses) {
+      if (await createRow('businesses', b)) created++;
+      else failedBiz.push(b);
     }
-    const failed = failedBiz + failedRows.length;
+    // 사업체가 들어간 것만 단계·링크를 저장한다(없는 사업체에 붙일 수 없음). 나머지는 다시 시도할 때 함께
+    const waiting = children.filter((c) => failedBiz.some((b) => b.id === c.row.business_id));
+    const failedRows = await saveChildren(children.filter((c) => !waiting.includes(c) && state().businesses.some((b) => b.id === c.row.business_id)));
+    const failed = failedBiz.length + failedRows.length;
     if (failed) {
-      // 부분 실패: 빠진 것만 다시 시도(이미 등록된 사업체는 이름으로 건너뜀)
       toast(`${created ? `사업체 ${created}곳을 등록했지만 ` : ''}${failed}건을 저장하지 못했어요.`, {
         tone: 'error',
         duration: 12000,
-        action: { label: '다시 시도', onClick: () => void registerPresetBusinesses(preset, choices, failedRows) },
+        action: {
+          label: '다시 시도',
+          onClick: () => void registerPresetBusinesses(preset, choices, { businesses: failedBiz, children: [...failedRows, ...waiting] }),
+        },
       });
     } else if (created) toast(`사업체 ${created}곳을 등록했어요`);
-    else if (retryRows.length) toast('빠졌던 항목을 저장했어요');
-    else if (plan.skipped.length) toast('이미 등록된 사업체예요.');
-    return { created, skipped: plan.skipped, failed };
+    else if (retry) toast('빠졌던 항목을 저장했어요');
+    else if (plan?.skipped.length) toast('이미 등록된 사업체예요.', { tone: 'info' });
+    return { created, skipped: plan?.skipped ?? [], failed };
   } finally {
     registering = false;
   }
@@ -425,20 +512,19 @@ export async function moveBusiness(id: Id, dir: -1 | 1): Promise<void> {
   const a = list[i];
   const b = list[j];
   // 순서 값이 같을 수 있어 인덱스로 재부여
-  await patchRow('businesses', a.id, { sort_order: j });
-  await patchRow('businesses', b.id, { sort_order: i });
-  for (const [k, biz] of list.entries()) {
-    if (k !== i && k !== j && biz.sort_order !== k) await patchRow('businesses', biz.id, { sort_order: k });
-  }
+  const next: [Id, number][] = [[a.id, j], [b.id, i]];
+  for (const [k, biz] of list.entries()) if (k !== i && k !== j && biz.sort_order !== k) next.push([biz.id, k]);
+  // 하나라도 저장하지 못하면 멈춘다(끊긴 채 같은 안내가 여러 번 뜨지 않게). 다시 누르면 순서를 새로 매긴다
+  for (const [bizId, sort_order] of next) if (!(await patchRow('businesses', bizId, { sort_order }))) return;
 }
 
 /* ───────────── 진행 단계 / 연락처 / 링크 ───────────── */
 
-export async function addMilestone(business_id: Id, title: string): Promise<Milestone | null> {
+export async function addMilestone(business_id: Id, title: string, newRowId?: Id): Promise<Milestone | null> {
   const t = cleanText(title, 60);
   if (!t) return null;
   const order = Math.max(-1, ...state().milestones.filter((m) => m.business_id === business_id).map((m) => m.sort_order)) + 1;
-  return createRow('milestones', makeMilestone({ business_id, title: t, sort_order: order }));
+  return createRow('milestones', makeMilestone({ id: newRowId, business_id, title: t, sort_order: order }));
 }
 
 export async function updateMilestone(id: Id, patch: Partial<Milestone>): Promise<boolean> {
@@ -452,7 +538,8 @@ export async function updateMilestone(id: Id, patch: Partial<Milestone>): Promis
   return patchRow('milestones', id, clean);
 }
 
-export async function saveContact(business_id: Id, input: Partial<Contact> & { name: string }, id?: Id) {
+/** id: 고칠 항목. newRowId: 새로 만들 때 화면이 정한 번호(다시 눌러도 한 번만 생기게) */
+export async function saveContact(business_id: Id, input: Partial<Contact> & { name: string }, id?: Id, newRowId?: Id) {
   const clean = {
     name: cleanText(input.name, 60),
     role: cleanText(input.role ?? '', 60) || null,
@@ -465,10 +552,10 @@ export async function saveContact(business_id: Id, input: Partial<Contact> & { n
     return false;
   }
   if (id) return patchRow('contacts', id, clean);
-  return !!(await createRow('contacts', makeContact({ business_id, ...clean })));
+  return !!(await createRow('contacts', makeContact({ id: newRowId, business_id, ...clean })));
 }
 
-export async function saveLink(business_id: Id, input: { title: string; url: string; kind?: BizLink['kind'] }, id?: Id) {
+export async function saveLink(business_id: Id, input: { title: string; url: string; kind?: BizLink['kind'] }, id?: Id, newRowId?: Id) {
   const url = safeUrl(input.url);
   const title = cleanText(input.title, 60);
   if (!url) {
@@ -481,12 +568,11 @@ export async function saveLink(business_id: Id, input: { title: string; url: str
   }
   if (id) return patchRow('links', id, { title, url, kind: input.kind ?? 'other' });
   const order = Math.max(-1, ...state().links.filter((m) => m.business_id === business_id).map((m) => m.sort_order)) + 1;
-  return !!(await createRow('links', makeLink({ business_id, title, url, kind: input.kind ?? 'other', sort_order: order })));
+  return !!(await createRow('links', makeLink({ id: newRowId, business_id, title, url, kind: input.kind ?? 'other', sort_order: order })));
 }
 
 /* ───────────── 프로필 ───────────── */
 
 export async function setDisplayName(name: string) {
-  await saveProfile({ display_name: cleanText(name, 30) });
-  toast('이름을 저장했어요');
+  if (await saveProfile({ display_name: cleanText(name, 30) })) toast('이름을 저장했어요');
 }

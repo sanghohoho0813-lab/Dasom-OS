@@ -3,10 +3,11 @@
  * 로그인 — 허용된 개인 계정만 (공개 회원가입 없음)
  * DEMO 둘러보기는 가상 데이터만 사용하며 실제 데이터와 분리된다.
  */
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { Eye, LockKeyhole } from 'lucide-react';
+import { Eye, LockKeyhole, RefreshCw } from 'lucide-react';
 import { safeNextPath } from '@/lib/domain';
+import { hasLiveDraft } from '@/lib/drafts';
 import { setDemoCookie } from '@/lib/boot';
 import { getSupabase } from '@/lib/supabase/client';
 import { isDemoEnabled, isSupabaseConfigured } from '@/lib/supabase/env';
@@ -16,7 +17,8 @@ import { Button, TextInput } from '@/components/ui/primitives';
 const ERRORS: Record<string, string> = {
   forbidden: '이 계정은 사용 권한이 없어요. 허용된 계정으로 로그인해 주세요.',
   allowlist: '허용 계정 설정(ALLOWED_EMAILS)이 비어 있어 로그인할 수 없어요. 관리자 설정이 필요해요.',
-  expired: '로그인이 만료되었어요. 다시 로그인해 주세요.',
+  expired: '로그인이 만료되었어요. 다시 로그인하면 보던 화면으로 돌아가요.',
+  offline: '로그인 서버에 잠시 연결하지 못했어요. 로그인은 그대로일 수 있으니 먼저 다시 시도해 주세요.',
 };
 
 export function LoginForm() {
@@ -29,6 +31,10 @@ export function LoginForm() {
   const demo = isDemoEnabled();
   const next = sp.get('next');
   const safeNext = safeNextPath(next);
+  /** 로그인 확인만 실패한 상태: 다시 로그인하지 않고 보던 화면을 그대로 다시 열어 볼 수 있게 한다 */
+  const canRetry = sp.get('error') === 'offline';
+  const [draftKept, setDraftKept] = useState(false);
+  useEffect(() => setDraftKept(sp.get('error') === 'expired' && hasLiveDraft()), [sp]);
 
   const submit = async () => {
     if (!email.trim() || !password || busy) return;
@@ -82,7 +88,13 @@ export function LoginForm() {
               {error && (
                 <p role="alert" className="rounded-xl bg-danger-soft px-3.5 py-2.5 text-[0.9375rem] text-danger" data-testid="login-error">
                   {error}
+                  {draftKept && ' 쓰던 내용은 이 기기에 남아 있어 이어서 쓸 수 있어요.'}
                 </p>
+              )}
+              {canRetry && (
+                <Button variant="soft" block icon={RefreshCw} onClick={() => window.location.assign(safeNext)} data-testid="login-retry">
+                  다시 시도
+                </Button>
               )}
               <Button type="submit" block icon={LockKeyhole} disabled={busy || !email.trim() || !password} data-testid="login-submit">
                 {busy ? '확인 중…' : '로그인'}

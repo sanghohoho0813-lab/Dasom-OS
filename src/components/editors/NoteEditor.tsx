@@ -3,35 +3,74 @@ import { useMemo, useRef, useState } from 'react';
 import { ListTodo, Trash2 } from 'lucide-react';
 import { addNote, convertNoteToTask, softDelete, updateNote } from '@/lib/actions';
 import { relativeTime } from '@/lib/dates';
+import { useSlow } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { ui, useUI } from '@/lib/ui';
 import type { Note } from '@/lib/types';
 import { Overlay } from '../ui/Overlay';
 import { Button, Switch, TextArea } from '../ui/primitives';
-import { OwnerPicker, type Owner } from './controls';
+import { OwnerPicker, type Owner, SaveLock, SHEET_FOOTER } from './controls';
+import { DraftNotice, useDraft } from './useDraft';
 import { useEditBase } from './useEditBase';
 
-function NoteForm({ note, preset, onDone, onConverted }: { note?: Note; preset?: Partial<Note>; onDone: () => void; onConverted: (taskId: string) => void }) {
+function NoteForm({
+  note,
+  preset,
+  resume,
+  onDone,
+  onConverted,
+}: {
+  note?: Note;
+  preset?: Partial<Note>;
+  resume?: string;
+  onDone: () => void;
+  onConverted: (taskId: string) => void;
+}) {
   const src = note ?? preset;
   const [body, setBody] = useState(src?.body ?? '');
   const [owner, setOwner] = useState<Owner>({ business_id: src?.business_id ?? null, scope: src?.business_id ? null : (src?.scope ?? 'personal') });
   const [pinned, setPinned] = useState(src?.pinned ?? false);
   const [saving, setSaving] = useState(false);
-  const submitEdit = useEditBase('notes', note);
+  const slow = useSlow(saving);
+  const edit = useEditBase('notes', note);
+  const form = useMemo(() => ({ body, pinned, ...owner }), [body, pinned, owner]);
+  const draft = useDraft({
+    kind: 'notes',
+    id: note?.id,
+    form,
+    textKeys: ['body'],
+    apply: (p) => {
+      if (p.body !== undefined) setBody(p.body);
+      if (p.pinned !== undefined) setPinned(p.pinned);
+      setOwner((o) => ({ ...o, ...('business_id' in p ? { business_id: p.business_id ?? null } : {}), ...('scope' in p ? { scope: p.scope ?? null } : {}) }));
+    },
+    startFrom: edit.startFrom,
+    resume,
+    reopen: (uid) => (note ? ui.editNote(note.id, { resume: uid }) : ui.newNote(preset, { resume: uid })),
+  });
   const converted = useData((s) => (note?.converted_task_id ? s.tasks.find((t) => t.id === note.converted_task_id && !t.deleted_at) : undefined));
 
   const save = async () => {
     if (saving || !body.trim()) return;
     setSaving(true);
-    if (note) {
-      const ok = await submitEdit({ body, pinned, ...owner }, (patch, editor) => updateNote(note.id, patch, editor));
-      setSaving(false);
-      if (ok) onDone();
-      return;
-    }
-    const ok = !!(await addNote({ body, pinned, ...owner }));
+    const ok = await draft.save(async () =>
+      note ? edit.submit(form, (patch, editor) => updateNote(note.id, patch, editor)) : !!(await addNote({ id: draft.rowId(), ...form })),
+    );
     setSaving(false);
-    if (ok) onDone();
+    if (ok && draft.isOpen()) onDone();
+  };
+
+  /** 전환 전에 이 시트에서 바꾼 것(내용·구분·고정)을 먼저 저장한다. 저장하지 못하면 전환하지 않는다 */
+  const convert = async () => {
+    if (saving || !note || !body.trim()) return;
+    setSaving(true);
+    const saved = await edit.submit(form, (patch, editor) => updateNote(note.id, patch, editor));
+    if (saved) draft.rebase();
+    const t = saved ? await convertNoteToTask(note.id) : null;
+    setSaving(false);
+    if (!t) return;
+    draft.settle();
+    if (draft.isOpen()) onConverted(t.id);
   };
 
   return (
@@ -43,6 +82,8 @@ function NoteForm({ note, preset, onDone, onConverted }: { note?: Note; preset?:
       className="space-y-5"
       data-testid="note-form"
     >
+      <SaveLock saving={saving} className="space-y-5">
+      <DraftNotice draft={draft} editing={!!note} />
       <div>
         <label htmlFor="note-body" className="sr-only">
           메모 내용
@@ -82,18 +123,16 @@ function NoteForm({ note, preset, onDone, onConverted }: { note?: Note; preset?:
               icon={ListTodo}
               block
               data-testid="note-convert"
-              onClick={async () => {
-                if (body !== note.body && body.trim()) await updateNote(note.id, { body });
-                const t = await convertNoteToTask(note.id);
-                if (t) onConverted(t.id);
-              }}
+              disabled={saving || !body.trim()}
+              onClick={() => void convert()}
             >
               이 메모를 업무로 전환
             </Button>
           )}
         </div>
       )}
-      <div className="sticky bottom-0 -mx-5 flex gap-2 border-t border-line bg-surface px-5 pt-3 lg:-mx-6 lg:px-6">
+      </SaveLock>
+      <div className={SHEET_FOOTER}>
         {note && (
           <Button
             variant="danger"
@@ -103,6 +142,7 @@ function NoteForm({ note, preset, onDone, onConverted }: { note?: Note; preset?:
             className="px-4"
             onClick={() => {
               void softDelete('notes', note.id);
+              draft.settle();
               onDone();
             }}
           >
@@ -110,7 +150,7 @@ function NoteForm({ note, preset, onDone, onConverted }: { note?: Note; preset?:
           </Button>
         )}
         <Button type="submit" className="flex-1" disabled={saving || !body.trim()} data-testid="note-save">
-          {note ? '저장' : '메모 저장'}
+          {slow ? '저장 중…' : note ? '저장' : '메모 저장'}
         </Button>
       </div>
     </form>
@@ -137,6 +177,7 @@ export function NoteEditor() {
           key={`${key}:${st.id ?? 'new'}`}
           note={note}
           preset={st.preset}
+          resume={st.resume}
           onDone={ui.closeNote}
           onConverted={(taskId) => {
             after.current = () => ui.editTask(taskId);

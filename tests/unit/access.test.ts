@@ -157,3 +157,58 @@ describe('화면 전환 속도: 앱 화면은 정적으로 그린다 (구조 검
     }
   });
 });
+
+describe('로그인 서버에 닿지 못할 때(7차, D59)', () => {
+  const LIVE = { NEXT_PUBLIC_SUPABASE_URL: 'http://auth.invalid', NEXT_PUBLIC_SUPABASE_ANON_KEY: 'x'.repeat(40), ALLOWED_EMAILS: 'owner@example.test' };
+  const session = {
+    access_token: 'a.b.c',
+    refresh_token: 'r',
+    token_type: 'bearer',
+    expires_in: 3600,
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: 'u1', email: 'owner@example.test' },
+  };
+  const cookie = `sb-auth-auth-token=base64-${Buffer.from(JSON.stringify(session)).toString('base64url')}`;
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('통과시키지 않되 이유(offline)와 보던 화면을 함께 넘긴다', async () => {
+    setEnv(LIVE);
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('fetch failed');
+    });
+    const res = await (await loadProxy())(req('/tasks', cookie));
+    const to = new URL(res.headers.get('location')!);
+    expect(to.pathname).toBe('/login');
+    expect(to.searchParams.get('error')).toBe('offline');
+    expect(to.searchParams.get('next')).toBe('/tasks');
+  });
+
+  it('로그인 서버가 응답하지 않아도 화면을 10초 넘게 붙잡지 않는다(라이브러리가 여러 번 다시 보내도)', async () => {
+    setEnv(LIVE);
+    // 로그인 시간이 지나 새로 받아야 하는 경우: 라이브러리가 최대 30초 동안 되풀이한다
+    const old = `sb-auth-auth-token=base64-${Buffer.from(JSON.stringify({ ...session, expires_at: 1 })).toString('base64url')}`;
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('fetch failed');
+    });
+    const proxy = await loadProxy();
+    vi.useFakeTimers();
+    try {
+      let to: URL | null = null;
+      void Promise.resolve(proxy(req('/tasks', old))).then((r) => (to = new URL(r.headers.get('location')!)));
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(to).not.toBeNull();
+      expect(to!.searchParams.get('error')).toBe('offline');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('로그인이 정말 풀렸으면(서버가 401) 끊김으로 알리지 않는다', async () => {
+    setEnv(LIVE);
+    vi.stubGlobal('fetch', async () => Response.json({ code: 401, error_code: 'bad_jwt', msg: 'invalid JWT' }, { status: 401 }));
+    const res = await (await loadProxy())(req('/tasks', cookie));
+    const to = new URL(res.headers.get('location')!);
+    expect(to.pathname).toBe('/login');
+    expect(to.searchParams.get('error')).toBeNull();
+  });
+});

@@ -59,6 +59,10 @@ export type EditUpdate<R> = (patch: Partial<R>, editor: EditorSave) => Promise<b
 export function createEditSession<T extends TableName>(table: T, row: RowByTable[T] | undefined) {
   let base = row;
   let alive = true;
+  /** 저장을 눌렀지만 실패한 값. 서버에는 도착했을 수 있으므로, 나중에 이 값이 보여도 '다른 기기의 변경'이 아니다 */
+  const tried: Partial<RowByTable[T]>[] = [];
+  const isMine = (k: string, latest: RowByTable[T]) =>
+    tried.some((p) => k in p && !(k in changedFields(latest, { [k]: (p as Record<string, unknown>)[k] } as Partial<RowByTable[T]>)));
 
   function guard(payload: Partial<RowByTable[T]>): EditGuardResult<RowByTable[T]> {
     const b = base;
@@ -72,7 +76,10 @@ export function createEditSession<T extends TableName>(table: T, row: RowByTable
     }
     if (latest.version !== b.version) {
       const theirs = changedFields(b, latest as Partial<RowByTable[T]>);
-      const overlap = Object.keys(mine).filter((k) => k in theirs);
+      // 결과가 같은 값이거나(양쪽이 똑같이 바꿈) 내가 앞서 보낸 값이면 충돌이 아니다
+      const still = changedFields(latest, mine);
+      if (Object.keys(still).length === 0) return { kind: 'unchanged' };
+      const overlap = Object.keys(still).filter((k) => k in theirs && !isMine(k, latest));
       if (overlap.length) {
         const pick: Record<string, unknown> = {};
         for (const k of overlap) pick[k] = (latest as unknown as Record<string, unknown>)[k];
@@ -93,7 +100,9 @@ export function createEditSession<T extends TableName>(table: T, row: RowByTable
     if (g.kind === 'blocked') return false;
     const editor: EditorSave = { conflict: false };
     const ok = await update(g.patch, editor);
-    if (ok || !editor.conflict) return ok;
+    if (ok) return true;
+    tried.push(g.patch);
+    if (!editor.conflict) return false;
     await refreshData({ fresh: true });
     if (!alive) return false;
     const again = guard(payload);
@@ -103,8 +112,17 @@ export function createEditSession<T extends TableName>(table: T, row: RowByTable
     return update(again.patch, { conflict: false });
   }
 
+  /**
+   * 이어 쓰기: 그 칸들은 '쓰기 시작했을 때의 값'을 기준으로 삼는다. 그사이 다른 기기가 같은 칸을 바꿨으면
+   * 바로 덮어쓰지 않고 평소처럼 먼저 알린다. version 0은 최신 내용과 반드시 견주어 보라는 뜻이다.
+   */
+  function startFrom(from: Partial<RowByTable[T]>) {
+    if (base) base = { ...base, ...from, version: 0 };
+  }
+
   return {
     submit,
+    startFrom,
     dispose: () => {
       alive = false;
     },
@@ -123,5 +141,5 @@ export function useEditBase<T extends TableName>(table: T, row: RowByTable[T] | 
     s.revive();
     return () => s.dispose();
   }, []);
-  return session.current.submit;
+  return session.current;
 }

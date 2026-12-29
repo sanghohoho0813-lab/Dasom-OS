@@ -27,6 +27,7 @@ import {
   alive,
   businessProgress,
   expandEvents,
+  firstOfEach,
   groupOpenTasks,
   isOpen,
   nextTaskOf,
@@ -35,7 +36,7 @@ import {
   TASK_GROUP_LABEL,
   isCorpNamePending,
 } from '@/lib/domain';
-import { useToday } from '@/lib/hooks';
+import { useSubmitOnce, useToday } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
 import type { Business, Contact, Milestone, MilestoneStatus } from '@/lib/types';
@@ -66,6 +67,7 @@ function EmptyLine({ children }: { children: React.ReactNode }) {
 
 function Milestones({ biz, items }: { biz: Business; items: Milestone[] }) {
   const [title, setTitle] = useState('');
+  const [submit, saving] = useSubmitOnce();
   const [adding, setAdding] = useState(false);
   const prog = businessProgress(items);
   const sorted = alive(items).sort((a, b) => a.sort_order - b.sort_order);
@@ -120,16 +122,15 @@ function Milestones({ biz, items }: { biz: Business; items: Milestone[] }) {
         {adding && (
           <form
             className="flex gap-2 py-3"
-            onSubmit={async (e) => {
+            onSubmit={(e) => {
               e.preventDefault();
-              if (!title.trim()) return;
-              if (await addMilestone(biz.id, title)) setTitle('');
+              if (title.trim()) void submit(title, async (rowId) => !!(await addMilestone(biz.id, title, rowId)), () => setTitle(''));
             }}
           >
             <label htmlFor="ms-title" className="sr-only">
               항목 이름
             </label>
-            <TextInput id="ms-title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="항목 이름" maxLength={60} />
+            <TextInput readOnly={saving} id="ms-title" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} placeholder="항목 이름" maxLength={60} />
             <Button type="submit" variant="soft" disabled={!title.trim()} className="shrink-0">
               추가
             </Button>
@@ -158,6 +159,7 @@ function Links({ biz }: { biz: Business }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
   const [url, setUrl] = useState('');
+  const [submit, saving] = useSubmitOnce();
   return (
     <section aria-label="링크" data-testid="links">
       <SectionTitle
@@ -202,17 +204,21 @@ function Links({ biz }: { biz: Business }) {
         {open && (
           <form
             className="grid gap-2 py-3 sm:grid-cols-[1fr_1.4fr_auto]"
-            onSubmit={async (e) => {
+            onSubmit={(e) => {
               e.preventDefault();
-              if (await saveLink(biz.id, { title, url })) {
-                setTitle('');
-                setUrl('');
-                setOpen(false);
-              }
+              void submit(
+                `${title}\n${url}`,
+                (rowId) => saveLink(biz.id, { title, url }, undefined, rowId),
+                () => {
+                  setTitle('');
+                  setUrl('');
+                  setOpen(false);
+                },
+              );
             }}
           >
-            <TextInput aria-label="링크 이름" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="이름" maxLength={60} autoFocus />
-            <TextInput aria-label="링크 주소" type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" maxLength={2000} />
+            <TextInput readOnly={saving} aria-label="링크 이름" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="이름" maxLength={60} autoFocus />
+            <TextInput readOnly={saving} aria-label="링크 주소" type="text" inputMode="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://" maxLength={2000} />
             <div className="flex gap-2">
               <Button type="submit" variant="soft" disabled={!title.trim() || !url.trim()} className="flex-1">
                 저장
@@ -233,6 +239,7 @@ function Contacts({ biz }: { biz: Business }) {
   const contacts = useData((s) => s.contacts);
   const list = alive(contacts).filter((c) => c.business_id === biz.id);
   const [edit, setEdit] = useState<Partial<Contact> | null>(null);
+  const [submit, saving] = useSubmitOnce();
   return (
     <section aria-label="연락처" data-testid="contacts">
       <SectionTitle
@@ -282,16 +289,20 @@ function Contacts({ biz }: { biz: Business }) {
         {edit && (
           <form
             className="grid gap-2 py-3 sm:grid-cols-2"
-            onSubmit={async (e) => {
+            onSubmit={(e) => {
               e.preventDefault();
-              if (await saveContact(biz.id, { ...edit, name: edit.name ?? '' }, edit.id)) setEdit(null);
+              void submit(
+                JSON.stringify(edit),
+                (rowId) => saveContact(biz.id, { ...edit, name: edit.name ?? '' }, edit.id, rowId),
+                () => setEdit(null),
+              );
             }}
           >
-            <TextInput aria-label="이름" autoFocus value={edit.name ?? ''} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="이름" maxLength={60} />
-            <TextInput aria-label="역할" value={edit.role ?? ''} onChange={(e) => setEdit({ ...edit, role: e.target.value })} placeholder="역할 (예: 담당 세무사)" maxLength={60} />
-            <TextInput aria-label="전화" type="tel" inputMode="tel" value={edit.phone ?? ''} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} placeholder="전화번호" maxLength={40} />
-            <TextInput aria-label="이메일" type="email" inputMode="email" value={edit.email ?? ''} onChange={(e) => setEdit({ ...edit, email: e.target.value })} placeholder="이메일" maxLength={200} />
-            <TextInput aria-label="메모" className="sm:col-span-2" value={edit.memo ?? ''} onChange={(e) => setEdit({ ...edit, memo: e.target.value })} placeholder="메모 (선택)" maxLength={2000} />
+            <TextInput readOnly={saving} aria-label="이름" autoFocus value={edit.name ?? ''} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="이름" maxLength={60} />
+            <TextInput readOnly={saving} aria-label="역할" value={edit.role ?? ''} onChange={(e) => setEdit({ ...edit, role: e.target.value })} placeholder="역할 (예: 담당 세무사)" maxLength={60} />
+            <TextInput readOnly={saving} aria-label="전화" type="tel" inputMode="tel" value={edit.phone ?? ''} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} placeholder="전화번호" maxLength={40} />
+            <TextInput readOnly={saving} aria-label="이메일" type="email" inputMode="email" value={edit.email ?? ''} onChange={(e) => setEdit({ ...edit, email: e.target.value })} placeholder="이메일" maxLength={200} />
+            <TextInput readOnly={saving} aria-label="메모" className="sm:col-span-2" value={edit.memo ?? ''} onChange={(e) => setEdit({ ...edit, memo: e.target.value })} placeholder="메모 (선택)" maxLength={2000} />
             <div className="flex gap-2 sm:col-span-2">
               {edit.id && (
                 <Button
@@ -445,10 +456,12 @@ function DetailInner() {
     const own = alive(tasks).filter((t) => t.business_id === biz.id);
     const open = own.filter(isOpen);
     const done = own.length - open.length;
-    const upcoming = expandEvents(
-      events.filter((e) => e.business_id === biz.id),
-      today,
-      addDays(today, 90),
+    const upcoming = firstOfEach(
+      expandEvents(
+        events.filter((e) => e.business_id === biz.id),
+        today,
+        addDays(today, 90),
+      ),
     );
     const bizNotes = alive(notes)
       .filter((n) => n.business_id === biz.id)
@@ -609,7 +622,7 @@ function DetailInner() {
                 <EmptyState compact icon={CalendarPlus} title="앞으로 90일 안의 일정이 없어요" />
               ) : (
                 <RowList>
-                  {data.upcoming.slice(0, 30).map((o) => (
+                  {data.upcoming.map((o) => (
                     <li key={`${o.event.id}:${o.date}`}>
                       <EventRow ev={o.event} date={o.date} showDate showBiz={false} />
                     </li>
@@ -617,7 +630,7 @@ function DetailInner() {
                 </RowList>
               )}
             </Card>
-            {data.upcoming.length > 0 && <p className="px-1 text-[0.8125rem] text-ink-3">오늘부터 {formatShortDate(addDays(today, 90), today)}까지</p>}
+            {data.upcoming.length > 0 && <p className="px-1 text-[0.8125rem] text-ink-3">오늘부터 {formatShortDate(addDays(today, 90), today)}까지 · 반복 일정은 다음 날짜만</p>}
           </>
         )}
 

@@ -29,8 +29,6 @@ export interface PresetBusiness {
   ax_url: string | null;
 }
 
-export const PRESET_SIZE = 5;
-
 /** 환경변수가 없을 때 쓰는 자리표시 이름 — 실제 정보가 아니다 */
 export const PRESET_FALLBACK: readonly PresetBusiness[] = [
   { slot: 0, name: '운영 사업체 A', short_name: null, kind: 'existing', status: 'operating', icon: 'hardhat', color: 'teal', ax_url: null },

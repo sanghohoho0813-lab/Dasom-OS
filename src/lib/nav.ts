@@ -28,7 +28,3 @@ export function activeNavId(pathname: string): NavItem['id'] | null {
   const hit = NAV_ITEMS.find((n) => n.href !== '/' && (pathname === n.href || pathname.startsWith(`${n.href}/`)));
   return hit?.id ?? null;
 }
-
-export function navLabel(id: NavItem['id'] | null): string {
-  return NAV_ITEMS.find((n) => n.id === id)?.label ?? '';
-}

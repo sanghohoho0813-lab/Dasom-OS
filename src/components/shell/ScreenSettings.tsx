@@ -84,7 +84,7 @@ export function DensityToggle({ testId = 'density-toggle' }: { testId?: string }
               {on && <Check size={16} aria-hidden="true" />}
               {o.label}
             </span>
-            <span className={cx('text-[0.8125rem]', on ? 'opacity-90' : 'text-ink-3')}>{o.sub}</span>
+            <span className={cx('text-[0.8125rem]', !on && 'text-ink-3')}>{o.sub}</span>
           </button>
         );
       })}

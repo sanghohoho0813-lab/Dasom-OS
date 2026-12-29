@@ -37,6 +37,7 @@
 
   --header-h: 0px;
   --bottom-nav-h: 0px;
+  --fab-lift: 0px;
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
   --dur-hover: 160ms;
   --dur-overlay: 220ms;
@@ -53,6 +54,10 @@
 @media (max-width: 1023.98px) {
   :root {
     --bottom-nav-h: 68px;
+  }
+  /* 추가(+) 버튼이 있는 화면에서는 안내(토스트)를 버튼 위로 올린다. 안내가 떠 있는 동안 +를 누를 수 없던 문제(7차) */
+  :root:has([data-fab]) {
+    --fab-lift: 68px;
   }
 }
 

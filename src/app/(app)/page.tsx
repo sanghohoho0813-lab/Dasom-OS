@@ -16,6 +16,7 @@ import {
   nextTaskOf,
   overdueTasks,
   rankTasks,
+  firstOfEach,
   remainingWeekEvents,
   sortBusinesses,
   todayTasks,
@@ -303,7 +304,7 @@ export default function HomePage() {
               ) : (
                 <Card className="overflow-hidden">
                   <RowList>
-                    {d.week.slice(0, 4).map((o) => (
+                    {firstOfEach(d.week).slice(0, 4).map((o) => (
                       <li key={`${o.event.id}:${o.date}`}>
                         <EventRow ev={o.event} date={o.date} showDate />
                       </li>

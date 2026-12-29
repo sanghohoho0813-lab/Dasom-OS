@@ -11,7 +11,7 @@ import { createEditSession } from '@/components/editors/useEditBase';
 import { completeTask, updateTask } from '@/lib/actions';
 import { makeTask } from '@/lib/factory';
 import { ConflictError, type Repository } from '@/lib/repo/types';
-import { initData, useData } from '@/lib/store';
+import { initData, refreshData, useData } from '@/lib/store';
 import { useToasts } from '@/lib/toast';
 import type { DataSnapshot, Id, RowByTable, TableName, Task } from '@/lib/types';
 
@@ -135,6 +135,50 @@ describe('편집기 저장 충돌', () => {
     const ok = await session.submit({ title: '내 제목', memo: null }, save);
     expect(ok).toBe(false);
     expect(server.updates).toHaveLength(1);
+  });
+
+  it('저장은 됐는데 응답만 못 받았으면(7차): 다시 눌러도 다른 기기 변경으로 잘못 알리지 않는다', async () => {
+    const session = createEditSession('tasks', local());
+    // 첫 저장: 서버에는 반영, 화면에는 실패로 보임
+    const lost = async (patch: Partial<Task>) => {
+      server.changeElsewhere(task.id, patch);
+      return false;
+    };
+    expect(await session.submit({ title: '내 제목', memo: null }, lost)).toBe(false);
+    await refreshData({ fresh: true });
+    // 그대로 다시 누르면 이미 저장된 것
+    expect(await session.submit({ title: '내 제목', memo: null }, save)).toBe(true);
+    expect(server.updates).toHaveLength(0);
+    // 내용을 더 고쳐 눌러도 내 앞선 저장은 '다른 기기의 변경'이 아니다
+    expect(await session.submit({ title: '내 제목 2', memo: null }, save)).toBe(true);
+    expect(server.tasks.get(task.id)!.title).toBe('내 제목 2');
+    expect(messages().some((m) => m.includes('먼저 바뀌었어요'))).toBe(false);
+  });
+
+  it('이어 쓰기(7차): 쓰기 시작한 뒤 같은 칸이 다른 기기에서 바뀌었으면 먼저 알리고, 다른 칸이면 함께 저장', async () => {
+    server.changeElsewhere(task.id, { memo: '다른 기기 메모' });
+    await refreshData({ fresh: true });
+    // 시트를 새로 열었으므로 원본은 이미 최신이지만, 이어 쓰는 글은 그 전에 쓰기 시작한 것이다
+    const s = createEditSession('tasks', local());
+    s.startFrom({ memo: null });
+    expect(await s.submit({ ...local(), memo: '쓰다 만 메모' }, save)).toBe(false);
+    expect(messages().at(-1)).toContain("'메모'");
+    expect(server.tasks.get(task.id)!.memo).toBe('다른 기기 메모');
+    expect(await s.submit({ ...local(), memo: '쓰다 만 메모' }, save)).toBe(true);
+    expect(server.tasks.get(task.id)!.memo).toBe('쓰다 만 메모');
+
+    const other = createEditSession('tasks', local());
+    other.startFrom({ title: '세금계산서 발행' });
+    expect(await other.submit({ ...local(), title: '세금계산서 발행 확인' }, save)).toBe(true);
+    expect(server.tasks.get(task.id)).toMatchObject({ title: '세금계산서 발행 확인', memo: '쓰다 만 메모' });
+  });
+
+  it('두 기기에서 똑같은 값으로 바꿨으면(7차) 충돌이 아니다', async () => {
+    const session = createEditSession('tasks', local());
+    server.changeElsewhere(task.id, { title: '같은 제목' });
+    await refreshData({ fresh: true });
+    expect(await session.submit({ title: '같은 제목', memo: null }, save)).toBe(true);
+    expect(messages()).toEqual([]);
   });
 
   it('바꾼 칸이 없으면 서버에 보내지 않고 닫는다', async () => {

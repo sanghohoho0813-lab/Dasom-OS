@@ -175,7 +175,7 @@ function CalendarInner() {
                         <span
                           className={cx(
                             'tnum grid h-8 w-8 place-items-center rounded-full text-[0.9375rem]',
-                            isToday ? 'bg-primary font-bold text-primary-fg' : isSel ? 'font-bold text-soft-fg' : inMonth ? 'font-medium text-ink' : 'text-ink-3/60',
+                            isToday ? 'bg-primary font-bold text-primary-fg' : isSel ? 'font-bold text-soft-fg' : inMonth ? 'font-medium text-ink' : 'text-ink-3',
                             !isToday && inMonth && i === 6 && 'text-danger',
                             !isToday && inMonth && i === 5 && 'text-info',
                           )}

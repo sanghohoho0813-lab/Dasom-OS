@@ -8,6 +8,7 @@ import { AI_ACTIONS } from '@/lib/ai';
 import { setDemoCookie } from '@/lib/boot';
 import { relativeTime, todayKst } from '@/lib/dates';
 import { alive, STATUS_LABEL } from '@/lib/domain';
+import { clearDrafts } from '@/lib/drafts';
 import { useData, resetDemo, snapshotForExport, switchDemoExperience, undoDemoReset } from '@/lib/store';
 import { markDemoBackup, readDemoLastBackup, writeExperience } from '@/lib/repo/demo';
 import { buildBackup } from '@/lib/backup';
@@ -198,8 +199,13 @@ export default function SettingsPage() {
       return;
     }
     try {
-      if (isSupabaseConfigured()) await getSupabase().auth.signOut();
+      if (isSupabaseConfigured()) {
+        const { error } = await getSupabase().auth.signOut();
+        // 서버에 닿지 못하면 위 요청은 이 기기의 로그인을 지우지 않는다 → 이 기기만이라도 확실히 로그아웃한다
+        if (error) await getSupabase().auth.signOut({ scope: 'local' });
+      }
     } finally {
+      clearDrafts('live'); // 로그아웃한 기기에 쓰던 실제 기록을 남기지 않는다
       window.location.assign('/login');
     }
   };

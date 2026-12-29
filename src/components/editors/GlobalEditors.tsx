@@ -1,8 +1,10 @@
 'use client';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { expandEvents } from '@/lib/domain';
+import { dropDraft, interruptedDraft, isAlreadySaved, pruneDrafts, putDraft, type DraftHit } from '@/lib/drafts';
+import { getRenderContext } from '@/lib/hooks';
 import { addDays, nowTimeKst, todayKst } from '@/lib/dates';
-import { useData } from '@/lib/store';
+import { draftSpace, useData } from '@/lib/store';
 import { toast } from '@/lib/toast';
 import { ui, useUI } from '@/lib/ui';
 import { AIPanel } from './AIPanel';
@@ -10,6 +12,7 @@ import { BusinessEditor } from './BusinessEditor';
 import { EventEditor } from './EventEditor';
 import { NoteEditor } from './NoteEditor';
 import { TaskEditor } from './TaskEditor';
+import { showResumeToast } from './useDraft';
 
 const FIRED_KEY = 'dasom:reminders-fired';
 
@@ -55,6 +58,7 @@ function ReminderWatcher() {
           fired.push(key);
           const when = ev.all_day || !ev.start_time ? '내일' : date === today ? `오늘 ${ev.start_time}` : `내일 ${ev.start_time}`;
           toast(`일정 알림 · ${when} ${ev.title}`, {
+            tone: 'info',
             duration: 10000,
             action: { label: '보기', onClick: () => !useUI.getState().event.open && ui.editEvent(ev.id, date) },
           });
@@ -73,6 +77,42 @@ function ReminderWatcher() {
   return null;
 }
 
+/**
+ * 쓰는 도중 화면이 사라졌던 내용 안내(새로 고침·앱 종료·로그인 만료) — 앱을 열 때 한 번만.
+ * 사용자가 스스로 닫은 것은 닫을 때 이미 안내했으므로 다시 알리지 않는다.
+ */
+function DraftRescue() {
+  const status = useData((s) => s.status);
+  const shown = useRef(false);
+  useEffect(() => {
+    if (status !== 'ready' || shown.current || getRenderContext() !== 'actual') return;
+    shown.current = true;
+    pruneDrafts();
+    const space = draftSpace();
+    if (!space) return;
+    const rows = (k: DraftHit['kind']) => useData.getState()[k] as { id: string; deleted_at: string | null }[];
+    let hit = interruptedDraft(space);
+    // 저장은 됐는데 응답을 받기 전에 화면이 사라진 것은 남은 내용이 아니다
+    while (hit && !hit.id && isAlreadySaved(rows(hit.kind), hit.draft)) {
+      dropDraft(space, hit.kind, undefined, hit.draft.uid);
+      hit = interruptedDraft(space);
+    }
+    if (!hit) return;
+    const { kind, id, draft } = hit;
+    putDraft(space, kind, id, { ...draft, closed: true });
+    // 그사이 지워진 항목을 고치던 내용은 열 곳이 없다
+    if (id && !rows(kind).some((r) => r.id === id && !r.deleted_at)) return;
+    const open = { resume: draft.uid };
+    showResumeToast('저장하지 못한 내용이 남아 있어요', 12000, () => {
+      if (kind === 'tasks') return id ? ui.editTask(id, open) : ui.newTask(undefined, open);
+      if (kind === 'events') return id ? ui.editEvent(id, undefined, open) : ui.newEvent(undefined, open);
+      if (kind === 'notes') return id ? ui.editNote(id, open) : ui.newNote(undefined, open);
+      return id ? ui.editBusiness(id, open) : ui.newBusiness(undefined, open);
+    });
+  }, [status]);
+  return null;
+}
+
 export function GlobalEditors() {
   return (
     <>
@@ -82,6 +122,7 @@ export function GlobalEditors() {
       <BusinessEditor />
       <AIPanel />
       <ReminderWatcher />
+      <DraftRescue />
     </>
   );
 }

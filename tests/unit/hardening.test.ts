@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { anchorRecurrence, nextOccurrence } from '@/lib/dates';
 import { changedFields, nextRecurringDue, safeNextPath, safeUrl } from '@/lib/domain';
-import { makeTask } from '@/lib/factory';
+import { makeBusiness, makeTask } from '@/lib/factory';
 
 describe('safeNextPath — 로그인 후 외부 사이트로 보내지 않음', () => {
   it.each([
@@ -57,6 +57,14 @@ describe('changedFields — 바꾼 칸만 저장', () => {
   it('undefined와 null은 같게 본다', () => {
     const t = makeTask({ title: 'a', memo: null });
     expect(changedFields(t, { memo: undefined })).toEqual({});
+  });
+  it('저장할 때 정리되는 차이(앞뒤 공백·줄바꿈 표기·빈 칸)는 바뀐 것이 아니다(7차)', () => {
+    const b = makeBusiness({ name: '운영 사업체 A', short_name: null, info: { memo: '확인 필요', address: '' } });
+    expect(changedFields(b, { name: ' 운영 사업체 A ', short_name: '', info: { memo: '확인 필요 ' } })).toEqual({});
+    expect(changedFields(b, { info: { memo: '확인함' } })).toEqual({ info: { memo: '확인함' } });
+    const t = makeTask({ title: 'a', memo: '한 줄\n두 줄' });
+    expect(changedFields(t, { memo: '한 줄\r\n두 줄\n' })).toEqual({});
+    expect(changedFields(t, { memo: '한 줄 두 줄' })).toEqual({ memo: '한 줄 두 줄' });
   });
 });
 

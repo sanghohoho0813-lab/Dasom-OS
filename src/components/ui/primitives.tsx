@@ -116,7 +116,7 @@ export function Chip({
       {...rest}
     >
       {children}
-      {count !== undefined && <span className={cx('tnum', selected ? 'opacity-90' : 'text-ink-3')}>{count}</span>}
+      {count !== undefined && <span className={cx('tnum', !selected && 'text-ink-3')}>{count}</span>}
     </button>
   );
 }
@@ -158,18 +158,6 @@ export function Segmented<T extends string>({
           </button>
         );
       })}
-    </div>
-  );
-}
-
-export function Field({ label, hint, children, htmlFor }: { label: string; hint?: string; children: ReactNode; htmlFor?: string }) {
-  return (
-    <div className="space-y-1.5">
-      <label htmlFor={htmlFor} className="block text-[0.9375rem] font-semibold text-ink-2">
-        {label}
-      </label>
-      {children}
-      {hint && <p className="text-[0.875rem] text-ink-3">{hint}</p>}
     </div>
   );
 }
@@ -249,22 +237,6 @@ export function EmptyState({
       {description && <p className="mt-1 max-w-[280px] text-[0.9375rem] leading-relaxed text-ink-3">{description}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
-  );
-}
-
-export function Badge({ tone = 'soft', children, className }: { tone?: 'soft' | 'success' | 'warning' | 'danger' | 'neutral' | 'ai'; children: ReactNode; className?: string }) {
-  const map = {
-    soft: 'bg-active text-soft-fg',
-    success: 'bg-success-soft text-success',
-    warning: 'bg-warning-soft text-warning',
-    danger: 'bg-danger-soft text-danger',
-    neutral: 'bg-surface-3 text-ink-2',
-    ai: 'bg-ai-soft text-ai',
-  } as const;
-  return (
-    <span className={cx('inline-flex min-h-6 shrink-0 items-center rounded-full px-2.5 text-[0.8125rem] font-semibold', map[tone], className)}>
-      {children}
-    </span>
   );
 }
 

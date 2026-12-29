@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, Trash2 } from 'lucide-react';
 import { addEvent, softDelete, updateEvent } from '@/lib/actions';
 import { recurrenceLabel } from '@/lib/dates';
-import { useToday } from '@/lib/hooks';
+import { useSlow, useToday } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { ui, useUI } from '@/lib/ui';
 import type { CalEvent } from '@/lib/types';
@@ -19,7 +19,10 @@ import {
   keyToRecurrence,
   recurrenceToKey,
   type Owner,
+  SaveLock,
+  SHEET_FOOTER,
 } from './controls';
+import { DraftNotice, useDraft } from './useDraft';
 import { useEditBase } from './useEditBase';
 
 type Draft = Pick<CalEvent, 'title' | 'date' | 'all_day' | 'start_time' | 'end_time' | 'location' | 'memo' | 'recurrence' | 'reminder_minutes'> &
@@ -34,7 +37,7 @@ const REMINDER_OPTIONS: { value: number; label: string }[] = [
   { value: 1440, label: '하루 전' },
 ];
 
-function EventForm({ ev, preset, onDone }: { ev?: CalEvent; preset?: Partial<CalEvent>; onDone: () => void }) {
+function EventForm({ ev, preset, resume, onDone }: { ev?: CalEvent; preset?: Partial<CalEvent>; resume?: string; onDone: () => void }) {
   const today = useToday();
   const src = ev ?? preset;
   const [d, setD] = useState<Draft>(() => ({
@@ -52,22 +55,32 @@ function EventForm({ ev, preset, onDone }: { ev?: CalEvent; preset?: Partial<Cal
   }));
   const [more, setMore] = useState(() => !!ev && !!(ev.location || ev.memo || ev.recurrence || ev.reminder_minutes !== null));
   const [saving, setSaving] = useState(false);
-  const submitEdit = useEditBase('events', ev);
+  const slow = useSlow(saving);
+  const edit = useEditBase('events', ev);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }));
+  const draft = useDraft({
+    kind: 'events',
+    id: ev?.id,
+    form: d,
+    textKeys: ['title', 'memo', 'location'],
+    apply: (p) => {
+      setD((cur) => ({ ...cur, ...p }));
+      if (p.memo || p.location || p.recurrence || p.reminder_minutes != null) setMore(true);
+    },
+    startFrom: edit.startFrom,
+    resume,
+    reopen: (uid) => (ev ? ui.editEvent(ev.id, undefined, { resume: uid }) : ui.newEvent(preset, { resume: uid })),
+  });
 
   const save = async () => {
     if (saving || !d.title.trim()) return;
     setSaving(true);
     const payload = { ...d, reminder_minutes: d.all_day && d.reminder_minutes !== null && d.reminder_minutes < 1440 ? null : d.reminder_minutes };
-    if (ev) {
-      const ok = await submitEdit(payload, (patch, editor) => updateEvent(ev.id, patch, editor));
-      setSaving(false);
-      if (ok) onDone();
-      return;
-    }
-    const ok = !!(await addEvent(payload));
+    const ok = await draft.save(async () =>
+      ev ? edit.submit(payload, (patch, editor) => updateEvent(ev.id, patch, editor)) : !!(await addEvent({ ...payload, id: draft.rowId() })),
+    );
     setSaving(false);
-    if (ok) onDone();
+    if (ok && draft.isOpen()) onDone();
   };
 
   return (
@@ -79,6 +92,8 @@ function EventForm({ ev, preset, onDone }: { ev?: CalEvent; preset?: Partial<Cal
       className="space-y-5"
       data-testid="event-form"
     >
+      <SaveLock saving={saving} className="space-y-5">
+      <DraftNotice draft={draft} editing={!!ev} />
       <div>
         <label htmlFor="event-title" className="sr-only">
           일정 제목
@@ -162,7 +177,8 @@ function EventForm({ ev, preset, onDone }: { ev?: CalEvent; preset?: Partial<Cal
         </div>
       )}
 
-      <div className="sticky bottom-0 -mx-5 flex gap-2 border-t border-line bg-surface px-5 pt-3 lg:-mx-6 lg:px-6">
+      </SaveLock>
+      <div className={SHEET_FOOTER}>
         {ev && (
           <Button
             variant="danger"
@@ -172,6 +188,7 @@ function EventForm({ ev, preset, onDone }: { ev?: CalEvent; preset?: Partial<Cal
             className="px-4"
             onClick={() => {
               void softDelete('events', ev.id);
+              draft.settle();
               onDone();
             }}
           >
@@ -179,7 +196,7 @@ function EventForm({ ev, preset, onDone }: { ev?: CalEvent; preset?: Partial<Cal
           </Button>
         )}
         <Button type="submit" className="flex-1" disabled={saving || !d.title.trim()} data-testid="event-save">
-          {ev ? '저장' : '일정 등록'}
+          {slow ? '저장 중…' : ev ? '저장' : '일정 등록'}
         </Button>
       </div>
     </form>
@@ -201,7 +218,7 @@ export function EventEditor() {
       {st.id && !ev ? (
         <p className="py-8 text-center text-ink-3">삭제되었거나 찾을 수 없는 일정이에요.</p>
       ) : (
-        <EventForm key={`${key}:${st.id ?? 'new'}`} ev={ev} preset={st.preset} onDone={ui.closeEvent} />
+        <EventForm key={`${key}:${st.id ?? 'new'}`} ev={ev} preset={st.preset} resume={st.resume} onDone={ui.closeEvent} />
       )}
     </Overlay>
   );

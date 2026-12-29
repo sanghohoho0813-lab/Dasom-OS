@@ -7,7 +7,9 @@
  */
 import { NextResponse, type NextRequest } from 'next/server';
 import { createServerClient } from '@supabase/ssr';
+import { isAuthRetryableFetchError } from '@supabase/supabase-js';
 import { allowedEmails } from '@/lib/access';
+import { createTimedFetch } from '@/lib/supabase/timedFetch';
 import {
   isDemoEnabled,
   isSupabaseConfigured,
@@ -18,6 +20,22 @@ import {
   SUPABASE_URL,
 } from '@/lib/supabase/env';
 
+/**
+ * 로그인 확인이 늦어질 때 화면을 붙잡아 두는 최대 시간.
+ * 로그인 라이브러리는 실패하면 스스로 여러 번 다시 보내므로(최대 30초) 요청 하나와 전체를 모두 제한한다.
+ */
+const AUTH_LIMIT_MS = 8_000;
+const authFetch = createTimedFetch(undefined, { read: AUTH_LIMIT_MS, write: AUTH_LIMIT_MS });
+async function within<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((r) => (timer = setTimeout(() => r(null), ms)));
+  try {
+    return await Promise.race([work, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 const DEMO_COOKIE = { path: '/', maxAge: MODE_COOKIE_MAX_AGE, sameSite: 'lax' as const };
 
 function toLogin(request: NextRequest, error?: string) {
@@ -26,7 +44,7 @@ function toLogin(request: NextRequest, error?: string) {
   url.search = '';
   if (error) url.searchParams.set('error', error);
   const path = request.nextUrl.pathname + request.nextUrl.search;
-  if (!error && path !== '/') url.searchParams.set('next', path);
+  if ((!error || error === 'offline') && path !== '/') url.searchParams.set('next', path);
   return NextResponse.redirect(url);
 }
 
@@ -60,6 +78,7 @@ export async function proxy(request: NextRequest) {
 
   let response = NextResponse.next({ request });
   const supabase = createServerClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    global: { fetch: authFetch },
     cookies: {
       getAll() {
         return request.cookies.getAll();
@@ -73,7 +92,10 @@ export async function proxy(request: NextRequest) {
   });
 
   // getUser: 토큰을 서버에서 검증 (쿠키 위조 방지)
-  const { data, error } = await supabase.auth.getUser();
+  const checked = await within(supabase.auth.getUser(), AUTH_LIMIT_MS + 1_000);
+  // 로그인 서버에 닿지 못한 것은 '로그인이 풀림'이 아니다. 통과시키지는 않되(fail-closed) 이유를 알린다
+  if (!checked || (checked.error && isAuthRetryableFetchError(checked.error))) return toLogin(request, 'offline');
+  const { data, error } = checked;
   if (error || !data.user) return toLogin(request);
 
   const list = allowedEmails();

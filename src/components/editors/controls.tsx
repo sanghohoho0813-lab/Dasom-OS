@@ -1,6 +1,6 @@
 'use client';
 /** 입력 화면 공통 선택 컨트롤 — 업무·일정·메모 편집기가 같은 컨트롤을 사용 */
-import { useId } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { Building2, CalendarDays, type LucideIcon } from 'lucide-react';
 import { addDays, formatShortDate } from '@/lib/dates';
 import { alive, sortBusinesses } from '@/lib/domain';
@@ -19,6 +19,37 @@ const chipBase =
   'press inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-4 text-[0.9375rem] font-semibold whitespace-nowrap';
 const chipOn = 'bg-primary text-primary-fg';
 const chipOff = 'bg-surface-2 text-ink-2 hover:bg-surface-3';
+
+/**
+ * 편집 시트 맨 아래 버튼 줄. 시트의 아래 여백(pb-5)까지 덮어야 스크롤되는 내용이 버튼 밑으로 비치지 않는다.
+ */
+export const SHEET_FOOTER = 'sticky -bottom-5 -mx-5 -mb-5 flex gap-2 border-t border-line bg-surface px-5 pb-5 pt-3 lg:-mx-6 lg:rounded-b-[24px] lg:px-6';
+
+/**
+ * 저장하는 동안 입력을 잠근다. 연결이 느리면 저장이 몇 초 걸리는데, 그사이 더 쓴 글은 저장되지 않은 채 시트와 함께 사라졌다(7차).
+ * 저장하지 못했으면 쓰던 칸으로 돌아간다.
+ */
+export function SaveLock({ saving, className, children }: { saving: boolean; className: string; children: ReactNode }) {
+  const field = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const el = field.current;
+    if (!saving || !el) return;
+    return () => {
+      if (el.isConnected && !document.activeElement?.matches('input,textarea,button')) el.focus({ preventScroll: true });
+    };
+  }, [saving]);
+  return (
+    <div
+      inert={saving}
+      aria-busy={saving}
+      className={className}
+      onFocusCapture={(e) => (field.current = e.target as HTMLElement)}
+      onBlurCapture={() => !saving && (field.current = null)}
+    >
+      {children}
+    </div>
+  );
+}
 
 export function Label({ children, htmlFor, id }: { children: React.ReactNode; htmlFor?: string; id?: string }) {
   return (
@@ -43,7 +74,7 @@ export function IconRow({ icon: Icon, labelId, label, children }: { icon: Lucide
   );
 }
 
-/** 사업체 / 개인 / 공통 구분 */
+/** 개인 / 공통 / 사업체 구분. 필터와 같은 순서이고, 지금 고른 것이 가려지지 않게 그 칩까지 옆으로 밀어 둔다(7차) */
 export function OwnerPicker({
   value,
   onChange,
@@ -58,9 +89,33 @@ export function OwnerPicker({
   const businesses = useData((s) => s.businesses);
   const list = sortBusinesses(alive(businesses).filter((b) => b.status !== 'inactive' || b.id === value.business_id));
   const lid = useId();
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = row.current;
+    const on = box?.querySelector<HTMLElement>('[aria-checked=true]');
+    if (!box || !on) return;
+    const [b, c] = [box.getBoundingClientRect(), on.getBoundingClientRect()];
+    if (c.right > b.right) box.scrollLeft += c.right - b.right + 24; // 다음 칩이 조금 보이게
+    else if (c.left < b.left) box.scrollLeft -= b.left - c.left + 24;
+  }, [value.business_id, value.scope]);
   const isOn = (o: Owner) => (o.business_id ? value.business_id === o.business_id : !value.business_id && (value.scope ?? 'personal') === o.scope);
   const chips = (
-      <div role="radiogroup" aria-labelledby={lid} data-testid={testId} className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+      <div ref={row} role="radiogroup" aria-labelledby={lid} data-testid={testId} className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
+        {(['personal', 'common'] as const).map((s) => {
+          const on = isOn({ business_id: null, scope: s });
+          return (
+            <button
+              key={s}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              onClick={() => onChange({ business_id: null, scope: s })}
+              className={cx(chipBase, on ? chipOn : chipOff)}
+            >
+              {s === 'personal' ? '개인' : '공통'}
+            </button>
+          );
+        })}
         {list.map((b) => {
           const on = isOn({ business_id: b.id, scope: null });
           const c = BIZ_COLORS[b.color] ?? BIZ_COLORS.violet;
@@ -75,21 +130,6 @@ export function OwnerPicker({
             >
               <span className="h-2.5 w-2.5 rounded-full" style={{ background: on ? '#fff' : c.fg }} aria-hidden="true" />
               {b.short_name || b.name}
-            </button>
-          );
-        })}
-        {(['personal', 'common'] as const).map((s) => {
-          const on = isOn({ business_id: null, scope: s });
-          return (
-            <button
-              key={s}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              onClick={() => onChange({ business_id: null, scope: s })}
-              className={cx(chipBase, on ? chipOn : chipOff)}
-            >
-              {s === 'personal' ? '개인' : '공통'}
             </button>
           );
         })}

@@ -9,7 +9,7 @@ import { ChevronDown, Flag, Trash2 } from 'lucide-react';
 import { addTask, softDelete, updateTask } from '@/lib/actions';
 import { formatKDate, recurrenceLabel, todayKst } from '@/lib/dates';
 import { STATUS_LABEL, waitingInfo } from '@/lib/domain';
-import { useToday } from '@/lib/hooks';
+import { useSlow, useToday } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { ui, useUI } from '@/lib/ui';
 import type { Task, TaskStatus } from '@/lib/types';
@@ -27,7 +27,10 @@ import {
   keyToRecurrence,
   recurrenceToKey,
   type Owner,
+  SaveLock,
+  SHEET_FOOTER,
 } from './controls';
+import { DraftNotice, useDraft } from './useDraft';
 import { useEditBase } from './useEditBase';
 
 type Draft = Pick<
@@ -64,16 +67,29 @@ function toDraft(t: Partial<Task> | undefined): Draft {
   };
 }
 
-function TaskForm({ task, preset, onDone }: { task?: Task; preset?: Partial<Task>; onDone: () => void }) {
+function TaskForm({ task, preset, resume, onDone }: { task?: Task; preset?: Partial<Task>; resume?: string; onDone: () => void }) {
   const editing = !!task;
   const [d, setD] = useState<Draft>(() => toDraft(task ?? preset));
   const [more, setMore] = useState(() => editing || (preset?.status ?? 'todo') !== 'todo');
   const [saving, setSaving] = useState(false);
   const today = useToday();
   const titleRef = useRef<HTMLInputElement>(null);
-  const submitEdit = useEditBase('tasks', task);
+  const slow = useSlow(saving);
+  const edit = useEditBase('tasks', task);
   const set = <K extends keyof Draft>(k: K, v: Draft[K]) => setD((p) => ({ ...p, [k]: v }));
-
+  const draft = useDraft({
+    kind: 'tasks',
+    id: task?.id,
+    form: d,
+    textKeys: ['title', 'memo'],
+    apply: (p) => {
+      setD((cur) => ({ ...cur, ...p }));
+      if (p.memo || p.recurrence || p.due_time || (p.status && p.status !== 'todo')) setMore(true);
+    },
+    startFrom: edit.startFrom,
+    resume,
+    reopen: (uid) => (task ? ui.editTask(task.id, { resume: uid }) : ui.newTask(preset, { resume: uid })),
+  });
   const save = async () => {
     if (saving) return;
     if (!d.title.trim()) {
@@ -85,15 +101,13 @@ function TaskForm({ task, preset, onDone }: { task?: Task; preset?: Partial<Task
     const payload: Partial<Task> = { ...d };
     if (!payload.due_on) payload.due_time = null;
     if (payload.recurrence && !payload.due_on) payload.due_on = todayKst();
-    if (editing) {
-      const ok = await submitEdit(payload, (patch, editor) => updateTask(task!.id, patch, editor));
-      setSaving(false);
-      if (ok) onDone();
-      return;
-    }
-    const ok = !!(await addTask({ ...payload, title: d.title }));
+    const ok = await draft.save(async () =>
+      editing
+        ? edit.submit(payload, (patch, editor) => updateTask(task!.id, patch, editor))
+        : !!(await addTask({ ...payload, id: draft.rowId(), title: d.title })),
+    );
     setSaving(false);
-    if (ok) onDone();
+    if (ok && draft.isOpen()) onDone();
   };
 
   const statusOptions: { value: TaskStatus; label: string; testId: string }[] = (
@@ -111,6 +125,8 @@ function TaskForm({ task, preset, onDone }: { task?: Task; preset?: Partial<Task
       className="space-y-4"
       data-testid="task-form"
     >
+      <SaveLock saving={saving} className="space-y-4">
+      <DraftNotice draft={draft} editing={editing} />
       <div>
         <label htmlFor="task-title" className="sr-only">
           업무 제목
@@ -236,13 +252,15 @@ function TaskForm({ task, preset, onDone }: { task?: Task; preset?: Partial<Task
         </div>
       )}
 
-      <div className="sticky bottom-0 -mx-5 flex gap-2 bg-surface px-5 pb-1 pt-3 lg:-mx-6 lg:px-6">
+      </SaveLock>
+      <div className={SHEET_FOOTER}>
         {editing && (
           <Button
             variant="danger"
             icon={Trash2}
             onClick={() => {
               void softDelete('tasks', task!.id);
+              draft.settle();
               onDone();
             }}
             aria-label="업무 삭제"
@@ -253,7 +271,7 @@ function TaskForm({ task, preset, onDone }: { task?: Task; preset?: Partial<Task
           </Button>
         )}
         <Button type="submit" block disabled={saving} data-testid="task-save" className="flex-1">
-          {editing ? '저장' : '업무 등록'}
+          {slow ? '저장 중…' : editing ? '저장' : '업무 등록'}
         </Button>
       </div>
     </form>
@@ -283,7 +301,7 @@ export function TaskEditor() {
       {missing ? (
         <p className={cx('py-8 text-center text-ink-3')}>삭제되었거나 찾을 수 없는 업무예요.</p>
       ) : (
-        <TaskForm key={`${key}:${st.id ?? 'new'}`} task={task} preset={st.preset} onDone={ui.closeTask} />
+        <TaskForm key={`${key}:${st.id ?? 'new'}`} task={task} preset={st.preset} resume={st.resume} onDone={ui.closeTask} />
       )}
     </Overlay>
   );

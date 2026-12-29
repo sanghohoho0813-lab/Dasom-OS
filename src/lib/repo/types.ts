@@ -22,7 +22,10 @@ export interface Repository {
   ): Promise<RowByTable[T]>;
   /** 영구 삭제 (휴지통 비우기 전용) */
   remove(table: TableName, id: Id): Promise<void>;
-  saveProfile(profile: Profile): Promise<Profile>;
+  /** changed: 이번에 바꾼 칸(서버에는 이것만 보낸다) */
+  saveProfile(profile: Profile, changed: Partial<Profile>): Promise<Profile>;
+  /** DEMO 전용: 저장된 기록을 읽지 못해 새로 시작했으면 한 번만 true(원본은 따로 보관) */
+  takeUnreadable?(): boolean;
   /** DEMO 전용: 지금 체험만 처음 상태로(직전 기록은 백업). LIVE에는 없음 */
   reset?(): Promise<string | null | void>;
   /** DEMO 전용: 직전 초기화·가져오기 되돌리기 */
@@ -52,6 +55,17 @@ export class RepoError extends Error {
   constructor(message: string, readonly cause?: unknown) {
     super(message);
     this.name = 'RepoError';
+  }
+}
+
+/**
+ * 서버에 닿지 못했거나 응답을 받지 못함(끊김·시간 초과·서버 일시 오류).
+ * 로그인 만료나 권한 문제가 아니므로 로그인 화면으로 보내지 않는다(7차, D59).
+ */
+export class NetworkError extends RepoError {
+  constructor(message = '인터넷 연결이 불안정해요. 잠시 뒤 다시 시도해 주세요.', cause?: unknown) {
+    super(message, cause);
+    this.name = 'NetworkError';
   }
 }
 

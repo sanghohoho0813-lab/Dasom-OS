@@ -123,14 +123,9 @@ export interface OverlayProps {
   children: ReactNode;
   footer?: ReactNode;
   testId?: string;
-  /** 닫은 뒤 실행 (예: 다른 화면으로 이동) — closeThen 으로 설정 */
   size?: 'md' | 'lg';
   initialFocus?: 'first' | 'panel';
   hideClose?: boolean;
-}
-
-export interface OverlayHandle {
-  closeThen: (fn: () => void) => void;
 }
 
 /** 닫은 뒤 이동해야 하는 경우를 위한 헬퍼 */
@@ -184,7 +179,7 @@ export function Overlay({
         onClose();
       } else if (e.key === 'Tab' && panelRef.current) {
         const els = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
-          (el) => el.offsetParent !== null,
+          (el) => el.offsetParent !== null && !el.closest('[inert]'),
         );
         if (!els.length) return;
         const first = els[0];

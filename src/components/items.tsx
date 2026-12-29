@@ -140,18 +140,6 @@ export function TaskRow({
   );
 }
 
-export function TaskList({ tasks, showBiz = true, large }: { tasks: Task[]; showBiz?: boolean; large?: boolean }) {
-  return (
-    <RowList>
-      {tasks.map((t) => (
-        <li key={t.id} className="anim-in">
-          <TaskRow task={t} showBiz={showBiz} large={large} />
-        </li>
-      ))}
-    </RowList>
-  );
-}
-
 export function EventRow({ ev, date, showDate, showBiz = true }: { ev: CalEvent; date: string; showDate?: boolean; showBiz?: boolean }) {
   const today = useToday();
   // 사업체 색은 아래 BizChip의 점으로만 표시 (세로 막대는 한쪽 강조 테두리처럼 보여 쓰지 않음, D19)
@@ -196,7 +184,7 @@ export function NoteRow({ note, showBiz = true }: { note: Note; showBiz?: boolea
     <button
       type="button"
       onClick={() => ui.editNote(note.id)}
-      className="press block w-full rounded-[20px] bg-surface p-4 text-left shadow-1 hover:bg-surface-2/60 sm:p-5"
+      className="press flex h-full w-full flex-col rounded-[20px] bg-surface p-4 text-left shadow-1 hover:bg-surface-2/60 sm:p-5"
       data-testid="note-row"
     >
       <span className="flex items-start gap-2">
