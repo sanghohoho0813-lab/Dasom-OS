@@ -196,7 +196,11 @@ export const TitleInput = forwardRef<
         ref={ref}
         rows={1}
         value={value}
-        onChange={(e) => onValue(e.target.value.replace(/\s*\n\s*/g, ' '))}
+        onChange={(e) => {
+          // 휴대폰 한글 키보드는 Enter를 키 입력이 아니라 줄바꿈으로만 알려 주기도 한다. 그때도 저장으로 본다
+          if (/^insert(LineBreak|Paragraph)$/.test((e.nativeEvent as InputEvent).inputType ?? '')) e.target.form?.requestSubmit();
+          else onValue(e.target.value.replace(/\s*\n\s*/g, ' '));
+        }}
         onKeyDown={(e) => {
           // 한글을 조합하는 중의 Enter는 글자를 확정하는 것이라 저장하지 않는다
           if (e.key !== 'Enter' || e.nativeEvent.isComposing || e.keyCode === 229) return;

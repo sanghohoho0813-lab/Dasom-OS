@@ -77,8 +77,9 @@ export function QuickAdd({
     }
     if (kept) return announceUnsaved(space);
     // 이 기기에도 남기지 못했다(저장 공간 부족 등): 입력칸에라도 돌려준다
-    setTitle((cur) => cur || t);
-    toast('저장하지 못했어요. 적은 글은 입력칸에 있어요.', { tone: 'error' });
+    const empty = ref.current && !ref.current.value;
+    if (empty) setTitle(t);
+    toast(empty ? '저장하지 못했어요. 적은 글은 입력칸에 있어요.' : `저장하지 못했어요 · ${t}`, { tone: 'error' });
   };
 
   const has = !!title.trim();

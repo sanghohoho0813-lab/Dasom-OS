@@ -34,8 +34,15 @@ test('제목에 여러 줄을 붙여 넣으면 한 줄로, 일정 제목도 같�
   const title = page.getByTestId('event-title');
   await title.fill('첫 줄\n 둘째 줄');
   await expect(title).toHaveValue('첫 줄 둘째 줄');
-  await title.press('Enter');
+  // Enter를 줄바꿈으로만 알려 주는 휴대폰 키보드
+  await title.evaluate((e: HTMLTextAreaElement) => {
+    e.focus();
+    e.setSelectionRange(e.value.length, e.value.length);
+    document.execCommand('insertLineBreak');
+  });
   await expect(page.getByTestId('event-editor')).toBeHidden();
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('dasom:demo:v2:sample')!).events.map((x: { title: string }) => x.title));
+  expect(saved).toContain('첫 줄 둘째 줄');
 });
 
 test('메모 미리보기: 적은 줄대로 보임', async ({ page }) => {
