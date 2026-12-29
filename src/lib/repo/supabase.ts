@@ -9,7 +9,8 @@
  *   이미 반영되어 있으면 성공으로 본다(같은 업무가 두 번 생기거나 '다른 기기에서 바뀜'으로 잘못 알리지 않게).
  */
 import { isAuthRetryableFetchError, type PostgrestError, type SupabaseClient } from '@supabase/supabase-js';
-import { AuthRequiredError, ConflictError, NetworkError, RepoError, SERVER_FIELDS, type Repository } from './types';
+import { createSentLog, differing, strip } from './compare';
+import { AuthRequiredError, ConflictError, NetworkError, RepoError, type Repository } from './types';
 import type { DataSnapshot, Id, Profile, RowByTable, TableName } from '../types';
 
 const TABLES: TableName[] = ['businesses', 'milestones', 'contacts', 'links', 'tasks', 'events', 'notes'];
@@ -19,12 +20,6 @@ const RETRY_DELAYS_MS = [500, 1500];
 const RETRY_BUDGET_MS = 12_000;
 
 const SAVE_OFFLINE = '인터넷 연결이 불안정해 저장하지 못했어요. 잠시 뒤 다시 시도해 주세요.';
-
-function strip<T extends object>(row: T): Partial<T> {
-  const out = { ...row } as Record<string, unknown>;
-  for (const f of SERVER_FIELDS) delete out[f];
-  return out as Partial<T>;
-}
 
 interface Result<T> {
   data: T | null;
@@ -38,39 +33,20 @@ export const isTransient = (r: { error: unknown; status: number }): boolean =>
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-/** 끊김일 때만 같은 요청을 다시 보낸다. 다시 보내도 안전한 요청(같은 id·버전 조건)에만 쓴다 */
-async function send<T>(run: () => PromiseLike<Result<T>>): Promise<Result<T>> {
+/**
+ * 끊김일 때만 같은 요청을 다시 보낸다. 다시 보내도 안전한 요청(같은 id·버전 조건)에만 쓴다.
+ * onLost: 답을 받지 못한 요청이 있었다 = 서버에는 들어갔을 수 있다.
+ */
+async function send<T>(run: () => PromiseLike<Result<T>>, onLost?: () => void): Promise<Result<T>> {
   const started = Date.now();
   let res = await run();
+  if (isTransient(res)) onLost?.();
   for (const wait of RETRY_DELAYS_MS) {
     if (!isTransient(res) || Date.now() - started > RETRY_BUDGET_MS) break;
     await sleep(wait);
     res = await run();
   }
   return res;
-}
-
-const ISO_TIME = /^\d{4}-\d{2}-\d{2}T/;
-/** 서버를 거치면 시각 표기('Z' ↔ '+00:00')와 JSON 키 순서가 달라질 수 있어 뜻으로 비교한다 */
-export function sameValue(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (a == null || b == null) return a == null && b == null;
-  if (typeof a === 'string' && typeof b === 'string') return ISO_TIME.test(a) && ISO_TIME.test(b) && Date.parse(a) === Date.parse(b);
-  if (typeof a === 'object' && typeof b === 'object') {
-    const x = a as Record<string, unknown>;
-    const y = b as Record<string, unknown>;
-    const keys = new Set([...Object.keys(x), ...Object.keys(y)]);
-    return [...keys].every((k) => sameValue(x[k], y[k]));
-  }
-  return false;
-}
-
-/** 앱이 '지금 시각'을 적는 칸. 다시 누를 때마다 값이 달라지므로, 둘 다 적혀 있으면 같은 것으로 본다 */
-const CLOCK_FIELDS = new Set(['completed_at', 'deleted_at', 'waiting_since']);
-
-/** want 중에서 서버 값(have)과 다른 칸만 */
-function differing(want: Record<string, unknown>, have: Record<string, unknown>) {
-  return Object.fromEntries(Object.entries(want).filter(([k, v]) => !(sameValue(v, have[k]) || (CLOCK_FIELDS.has(k) && !!v && !!have[k]))));
 }
 
 async function fetchAll(client: SupabaseClient, table: TableName, fail: Fail) {
@@ -121,6 +97,10 @@ export function createSupabaseRepo(client: SupabaseClient): Repository {
   const readRow = <T extends TableName>(table: T, id: Id) =>
     send<RowByTable[T]>(() => client.from(table).select('*').eq('id', id).maybeSingle() as unknown as PromiseLike<Result<RowByTable[T]>>);
 
+  const sent = createSentLog();
+  /** 답을 받지 못한 수정: 항목 → 그때 보낸 버전. '이미 반영됨'은 여기에 있을 때만 인정한다(다른 기기의 같은 변경과 구분) */
+  const lostUpdates = new Map<string, number>();
+
   const repo: Repository = {
     mode: 'live',
     async load() {
@@ -145,18 +125,19 @@ export function createSupabaseRepo(client: SupabaseClient): Repository {
     },
 
     async insert<T extends TableName>(table: T, row: RowByTable[T]) {
-      const body = strip(row as object) as Record<string, unknown>;
-      const res = await send<RowByTable[T]>(() => client.from(table).insert(body).select('*').single() as unknown as PromiseLike<Result<RowByTable[T]>>);
+      const body = strip(row);
+      let mine = sent.has(row.id);
+      sent.add(row.id, body);
+      const res = await send<RowByTable[T]>(
+        () => client.from(table).insert(body).select('*').single() as unknown as PromiseLike<Result<RowByTable[T]>>,
+        () => (mine = true),
+      );
       if (res.error?.code === '23505') {
-        // 앞서 보낸 같은 저장이 이미 도착해 있음 → 새로 만들지 않는다. 그 뒤에 고친 칸이 있으면 그 칸만 맞춘다
         const again = await readRow(table, row.id);
         if (isTransient(again)) throw await fail(again, '저장하지 못했어요.');
         if (again.data) {
-          const diff = differing(body, again.data as unknown as Record<string, unknown>);
-          if (Object.keys(diff).length === 0) return again.data;
-          // 들어간 뒤에 다른 곳에서 고치거나 완료한 항목이면 옛 입력으로 덮어쓰지 않는다
-          if (again.data.version !== 1) throw new ConflictError();
-          return repo.update(table, row.id, diff as Partial<RowByTable[T]>, again.data.version);
+          const diff = sent.settle(body, again.data, mine);
+          return Object.keys(diff).length ? repo.update(table, row.id, diff as Partial<RowByTable[T]>, again.data.version) : again.data;
         }
       }
       if (res.error) throw await fail(res, '저장하지 못했어요.');
@@ -164,17 +145,24 @@ export function createSupabaseRepo(client: SupabaseClient): Repository {
     },
 
     async update<T extends TableName>(table: T, id: Id, patch: Partial<RowByTable[T]>, expectedVersion: number) {
-      const body = strip(patch as object) as Record<string, unknown>;
+      const body = strip(patch);
       delete body.id;
+      const key = `${table}:${id}`;
       const res = await send<RowByTable[T][]>(
         () => client.from(table).update(body).eq('id', id).eq('version', expectedVersion).select('*') as unknown as PromiseLike<Result<RowByTable[T][]>>,
+        () => lostUpdates.set(key, expectedVersion),
       );
       if (res.error) throw await fail(res, '저장하지 못했어요.');
-      if (res.data?.length) return res.data[0];
+      const lost = lostUpdates.get(key) === expectedVersion;
+      if (res.data?.length) {
+        lostUpdates.delete(key);
+        return res.data[0];
+      }
       // 바뀐 행이 없음: 다른 기기가 먼저 바꿨거나, 앞서 보낸 같은 저장이 이미 반영됐는데 응답만 못 받은 것
       const cur = await readRow(table, id);
       if (isTransient(cur)) throw await fail(cur, '저장하지 못했어요.');
-      if (cur.data && cur.data.version === expectedVersion + 1 && Object.keys(differing(body, cur.data as unknown as Record<string, unknown>)).length === 0) {
+      if (lost && cur.data && cur.data.version === expectedVersion + 1 && Object.keys(differing(body, cur.data)).length === 0) {
+        lostUpdates.delete(key);
         return cur.data;
       }
       throw new ConflictError();

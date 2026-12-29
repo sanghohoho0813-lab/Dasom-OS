@@ -301,7 +301,7 @@ export function TaskEditor() {
       {missing ? (
         <p className={cx('py-8 text-center text-ink-3')}>삭제되었거나 찾을 수 없는 업무예요.</p>
       ) : (
-        <TaskForm key={`${key}:${st.id ?? 'new'}`} task={task} preset={st.preset} resume={st.resume} onDone={ui.closeTask} />
+        <TaskForm key={`${key}:${st.id ?? 'new'}:${st.resume ?? ''}`} task={task} preset={st.preset} resume={st.resume} onDone={ui.closeTask} />
       )}
     </Overlay>
   );

@@ -13,7 +13,10 @@ import { changedFields } from './domain';
 import type { AppMode, Id } from './types';
 import type { DemoExperience } from './repo/demoSeed';
 
-export type DraftKind = 'tasks' | 'events' | 'notes' | 'businesses' | 'note-quick';
+/** 편집 시트가 있는 종류. 이어 쓰기로 다시 열 수 있다 */
+export type SheetKind = 'tasks' | 'events' | 'notes' | 'businesses';
+/** note-quick: 메모 화면의 입력칸 / task-quick: 한 줄 빠른 추가(저장이 끝나기를 기다리는 것들) */
+export type DraftKind = SheetKind | 'note-quick' | 'task-quick';
 
 export interface Draft {
   /**
@@ -39,8 +42,9 @@ export const spaceOf = (mode: AppMode, experience: DemoExperience | null | undef
 
 const keyOf = (space: string, kind: DraftKind, id?: Id) => `${PREFIX}${space}:${kind}:${id ?? 'new'}`;
 
-/** 같은 자리에 남겨 두는 수. 넘으면 오래된 것부터 버린다 */
+/** 같은 자리에 남겨 두는 수. 넘으면 오래된 것부터 버린다. 빠른 추가는 여러 개를 연달아 적으므로 넉넉히 둔다 */
 const KEEP = 3;
+const KEEP_QUICK = 100;
 
 /** 읽을 수 있고 기한이 남은 것만, 최근 것부터 */
 function parse(raw: string | null, now: number): Draft[] {
@@ -62,7 +66,7 @@ function parse(raw: string | null, now: number): Draft[] {
 
 function store(key: string, list: Draft[]) {
   try {
-    if (list.length) localStorage.setItem(key, JSON.stringify(list.slice(0, KEEP)));
+    if (list.length) localStorage.setItem(key, JSON.stringify(list.slice(0, key.includes(':task-quick:') ? KEEP_QUICK : KEEP)));
     else localStorage.removeItem(key);
   } catch {
     /* 보관 실패(저장 공간 부족·사생활 보호 모드)는 입력 자체를 막지 않는다 */
@@ -83,10 +87,25 @@ export function dropDraft(space: string, kind: DraftKind, id: Id | undefined, ui
   if (list.some((d) => d.uid === uid)) store(keyOf(space, kind, id), list.filter((d) => d.uid !== uid));
 }
 
-/** 새 항목의 보관본이 실은 이미 저장된 것인지(저장됐는데 응답을 못 받고 화면이 사라진 경우) */
-export function isAlreadySaved(rows: readonly { id: Id }[], draft: Draft): boolean {
-  const row = rows.find((r) => r.id === draft.uid);
-  return !!row && Object.keys(changedFields(row as Record<string, unknown> & { id: Id }, draft.patch)).length === 0;
+/**
+ * 보관본이 실은 이미 저장된 것인지(저장됐는데 응답을 못 받고 화면이 사라진 경우).
+ * 새 항목은 '적어 둔 것이 모두 들어 있으면' 저장된 것이다. 비워 둔 칸은 저장할 때 앱이 채울 수 있다(반복 업무의 마감일 등).
+ */
+export function isAlreadySaved(rows: readonly { id: Id }[], draft: Draft, editing?: Id): boolean {
+  const row = rows.find((r) => r.id === (editing ?? draft.uid));
+  if (!row) return false;
+  const left = Object.values(changedFields(row as Record<string, unknown> & { id: Id }, draft.patch));
+  return editing ? left.length === 0 : left.every((v) => v === null || v === undefined || v === '');
+}
+
+/**
+ * 목록에 먼저 보인 새 항목을 열어 고치는 사이 등록이 실패했으면, 그 수정을 새 항목의 보관본에 합친다.
+ * 항목이 없으니 따로 두면 되살릴 곳이 없다.
+ */
+export function foldEdits(space: string, kind: SheetKind, draft: Draft): Draft {
+  const edits = readDrafts(space, kind, draft.uid);
+  for (const e of edits) dropDraft(space, kind, draft.uid, e.uid);
+  return { ...draft, patch: edits.reduceRight((p, e) => ({ ...p, ...e.patch }), draft.patch) };
 }
 
 function allKeys(): string[] {
@@ -116,7 +135,7 @@ export function pruneDrafts(now = Date.now()): void {
 }
 
 export interface DraftHit {
-  kind: Exclude<DraftKind, 'note-quick'>;
+  kind: SheetKind;
   id?: Id;
   draft: Draft;
 }
@@ -126,7 +145,8 @@ export function interruptedDraft(space: string, now = Date.now()): DraftHit | nu
   for (const k of allKeys()) {
     if (!k.startsWith(`${PREFIX}${space}:`)) continue;
     const [kind, key] = k.slice(PREFIX.length + space.length + 1).split(':') as [DraftKind, string];
-    if (kind === 'note-quick') continue; // 메모 화면의 입력칸이 스스로 되살린다
+    // 메모 화면의 입력칸은 스스로 되살리고, 빠른 추가는 따로 모아 알린다(quickAdds.ts)
+    if (kind === 'note-quick' || kind === 'task-quick') continue;
     const id = key === 'new' ? undefined : key;
     for (const draft of readDrafts(space, kind, id, now)) {
       if (!draft.closed && (!best || draft.at > best.draft.at)) best = { kind, id, draft };

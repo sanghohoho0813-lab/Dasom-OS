@@ -4,10 +4,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 vi.stubGlobal('window', { setTimeout: () => 0, location: { assign: () => undefined } });
 vi.stubGlobal('BroadcastChannel', undefined);
 
-import { addBusiness, addTask, completeTask, convertNoteToTask, moveBusiness, registerPresetBusinesses, reopenTask, setDisplayName } from '@/lib/actions';
+import { addBusiness, addTask, completeTask, convertNoteToTask, moveBusiness, registerPresetBusinesses, reopenTask, setDisplayName, updateTask } from '@/lib/actions';
+import { putDraft, readDrafts } from '@/lib/drafts';
 import { createRetryId, deriveId, makeBusiness, makeNote, makeTask, newId } from '@/lib/factory';
+import { createSentLog, strip } from '@/lib/repo/compare';
 import { ConflictError, NetworkError, type Repository } from '@/lib/repo/types';
-import { initData, refreshData, reuseRows, useData } from '@/lib/store';
+import { announceUnsaved, unsavedQuickAdds } from '@/lib/quickAdds';
+import { createRow, initData, isUnsent, refreshData, reuseRows, useData } from '@/lib/store';
 import { readingTime, useToasts } from '@/lib/toast';
 import { PRESET_FALLBACK } from '@/lib/preset';
 import type { DataSnapshot, Id, Note, RowByTable, TableName, Task } from '@/lib/types';
@@ -30,6 +33,8 @@ class FlakyServer implements Repository {
   insertGate: Promise<void> | null = null;
   loadGate: Promise<void> | null = null;
   updates = 0;
+  /** 이 화면이 보낸 것(다른 기기의 것은 rows에 직접 넣는다) */
+  sent = createSentLog();
 
   async load(): Promise<DataSnapshot> {
     if (this.down) throw new NetworkError();
@@ -38,10 +43,18 @@ class FlakyServer implements Repository {
     return { profile: { ...this.profile }, ...copy } as unknown as DataSnapshot;
   }
   async insert<T extends TableName>(t: T, row: RowByTable[T]): Promise<RowByTable[T]> {
+    const body = strip(row);
+    const mine = this.sent.has(row.id);
+    this.sent.add(row.id, body);
     await this.insertGate;
     if (this.down || this.failInsert-- > 0) throw new NetworkError();
-    // 같은 번호가 이미 있으면 새로 만들지 않는다(repo/supabase.ts의 23505 처리와 같음)
-    if (!this.rows[t].has(row.id)) this.rows[t].set(row.id, { ...(row as unknown as AnyRow) });
+    // 같은 번호가 이미 있으면 새로 만들지 않는다. 판단은 실제 저장소와 같은 코드(repo/compare.ts)로 한다
+    const have = this.rows[t].get(row.id) as unknown as RowByTable[T] | undefined;
+    if (have) {
+      const diff = this.sent.settle(body, have, mine);
+      return Object.keys(diff).length ? this.update(t, row.id, diff as Partial<RowByTable[T]>, have.version) : have;
+    }
+    this.rows[t].set(row.id, { ...(row as unknown as AnyRow), version: 1 });
     if (this.loseInsert-- > 0) throw new NetworkError();
     return this.rows[t].get(row.id) as unknown as RowByTable[T];
   }
@@ -115,11 +128,38 @@ describe('다시 눌러도 한 건', () => {
     const saved = await addTask({ id, title: '처음 쓴 제목' });
     expect(saved!.id).not.toBe(id);
     expect(onServer('tasks').map((t) => t.title).sort()).toEqual(['다른 기기에서 고친 제목', '처음 쓴 제목'].sort());
-    // 글이 같으면(완료만 해 둔 경우) 이미 저장된 것으로 본다
-    server.rows.tasks.set(id, { ...server.rows.tasks.get(id)!, title: '처음 쓴 제목', status: 'done', version: 3 } as unknown as AnyRow);
+    // 글이 같고 날짜만 바꿔 둔 것이면 이미 저장된 것으로 본다
+    server.rows.tasks.set(id, { ...server.rows.tasks.get(id)!, title: '처음 쓴 제목', due_on: '2026-04-01', version: 3 } as unknown as AnyRow);
     await refreshData({ fresh: true });
-    expect(await addTask({ id, title: '처음 쓴 제목' })).toMatchObject({ id, status: 'done' });
+    expect(await addTask({ id, title: '처음 쓴 제목' })).toMatchObject({ id, due_on: '2026-04-01' });
     expect(server.rows.tasks.size).toBe(2);
+  });
+
+  it('그사이 완료해 둔 업무와 같은 제목을 다시 적으면, 등록했다고만 하지 않고 새 업무를 만든다', async () => {
+    const id = newId();
+    server.loseInsert = 1;
+    await addTask({ id, title: '우유 사기' });
+    server.rows.tasks.set(id, { ...server.rows.tasks.get(id)!, status: 'done', version: 2 } as unknown as AnyRow);
+    await refreshData({ fresh: true });
+    const saved = await addTask({ id, title: '우유 사기' });
+    expect(saved).toMatchObject({ status: 'todo' });
+    expect(onServer('tasks').map((t) => t.status).sort()).toEqual(['done', 'todo']);
+  });
+
+  it('다른 창·기기가 같은 번호로 먼저 저장한 것은 덮어쓰지도, 저장했다고만 하지도 않는다: 새 항목으로 둘 다 남긴다', async () => {
+    const id = newId();
+    // 두 창이 같은 보관본(같은 번호)을 되살렸고, 다른 창이 먼저 저장했다. 이 화면은 아직 모른다
+    server.rows.tasks.set(id, { ...(makeTask({ id, title: '계약서 검토', memo: '다른 창에서 붙인 메모' }) as unknown as AnyRow) });
+    const saved = await addTask({ id, title: '계약서 검토' });
+    expect(saved!.id).not.toBe(id);
+    expect(onServer('tasks').map((t) => t.memo)).toEqual(['다른 창에서 붙인 메모', null]);
+    // 그 새 항목의 응답이 사라져 다시 눌러도 한 벌 더 생기지 않는다
+    const id2 = newId();
+    server.rows.tasks.set(id2, { ...(makeTask({ id: id2, title: '다른 창의 글' }) as unknown as AnyRow) });
+    server.loseInsert = 1;
+    expect(await addTask({ id: id2, title: '이 창의 글' })).toBeNull();
+    expect(await addTask({ id: id2, title: '이 창의 글' })).not.toBeNull();
+    expect(onServer('tasks').filter((t) => t.title === '이 창의 글')).toHaveLength(1);
   });
 
   it('이미 들어가 있던 항목의 다시 저장이 또 끊겨도 화면에서 사라지지 않는다', async () => {
@@ -229,6 +269,132 @@ describe('다시 읽기와 쓰기가 겹칠 때', () => {
     expect(useData.getState().tasks[0]).toMatchObject({ status: 'done', version: 2 });
     expect(await reopenTask(t.id)).toBe(true); // 버전이 맞으므로 '다른 기기'로 잘못 알리지 않는다
     expect(messages().filter((m) => m.includes('다른 기기'))).toEqual([]);
+  });
+});
+
+describe('첫 화면을 불러오는 동안', () => {
+  it('그사이 추가한 업무가, 늦게 도착한 옛 목록에 지워지지 않는다', async () => {
+    let open!: () => void;
+    server.loadGate = new Promise((r) => (open = r));
+    const loading = initData(server);
+    const id = newId();
+    expect(await addTask({ id, title: '불러오는 중에 적음' })).not.toBeNull();
+    open();
+    await loading;
+    expect(useData.getState().tasks.map((t) => t.title)).toEqual(['불러오는 중에 적음']);
+  });
+
+  it('끊겨서 불러오지 못했으면 저장 실패가 아니라 연결 문제로 알린다', async () => {
+    server.down = true;
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await initData(server);
+    expect(useData.getState()).toMatchObject({ status: 'error', offline: true });
+    expect(useData.getState().error).not.toContain('저장');
+    vi.restoreAllMocks();
+  });
+});
+
+describe('등록이 끝나기 전에 고칠 때', () => {
+  it('등록이 끝난 뒤에도 방금 고친 제목이 옛 제목으로 되돌아가 보이지 않는다', async () => {
+    let open!: () => void;
+    server.insertGate = new Promise((r) => (open = r));
+    const id = newId();
+    const adding = addTask({ id, title: '처음 제목' });
+    const seen: string[] = [];
+    const stop = useData.subscribe((s) => void seen.push(s.tasks.find((t) => t.id === id)?.title ?? '(없음)'));
+    const editing = updateTask(id, { title: '고친 제목' });
+    open();
+    await Promise.all([adding, editing]);
+    stop();
+    expect(new Set(seen)).toEqual(new Set(['고친 제목']));
+    expect(server.rows.tasks.get(id)).toMatchObject({ title: '고친 제목', version: 2 });
+  });
+
+  it('등록이 실패하면 그 위의 수정·완료도 성공이라 하지 않고, 안내는 등록 쪽에서 한 번만', async () => {
+    let open!: () => void;
+    server.insertGate = new Promise((r) => (open = r));
+    server.failInsert = 1;
+    const id = newId();
+    const adding = addTask({ id, title: '닿지 못한 업무' });
+    const editing = updateTask(id, { memo: '덧붙인 메모' });
+    open();
+    expect(await adding).toBeNull();
+    expect(await editing).toBe(false);
+    expect(isUnsent(id)).toBe(true); // '삭제됨·휴지통'이 아니라 등록하지 못한 것으로 안내한다
+    expect(messages()).toHaveLength(1);
+    expect(useData.getState().tasks).toHaveLength(0);
+    // 다시 등록하면 더는 그렇게 보지 않는다
+    expect(await addTask({ id, title: '닿지 못한 업무' })).not.toBeNull();
+    expect(isUnsent(id)).toBe(false);
+  });
+});
+
+describe('앱이 정한 번호는 누가 먼저 만들었든 같은 일', () => {
+  it('다른 기기가 먼저 완료하며 고친 다음 회차를, 옛 화면에서 완료하며 덮어쓰지 않는다', async () => {
+    const t = monthly({ memo: '옛 메모' });
+    await seed('tasks', t);
+    // PC: 메모를 고치고 완료 → 다음 회차가 새 메모로 생김. 이 화면은 아직 모른다
+    server.rows.tasks.set(t.id, { ...(t as unknown as AnyRow), memo: 'PC의 새 메모', version: 2 } as AnyRow);
+    await refreshData({ fresh: true });
+    const before = server.rows.tasks.size;
+    expect(await completeTask(t.id)).toBe(true);
+    const made = onServer('tasks').find((x) => x.id !== t.id)!;
+    expect(server.rows.tasks.size).toBe(before + 1);
+    expect(made.memo).toBe('PC의 새 메모');
+    // 같은 번호를 다른 기기가 고쳐 둔 뒤 다시 만들려 해도 그대로 둔다
+    server.rows.tasks.set(made.id, { ...(made as unknown as AnyRow), memo: '그 뒤에 또 고침', version: 2 } as AnyRow);
+    const again = await createRow('tasks', { ...made, memo: '옛 화면의 메모' }, { derived: true });
+    expect(again!.id).toBe(made.id);
+    expect(server.rows.tasks.get(made.id)).toMatchObject({ memo: '그 뒤에 또 고침', version: 2 });
+    expect(useData.getState().tasks.find((x) => x.id === made.id)!.memo).toBe('그 뒤에 또 고침');
+  });
+});
+
+describe('빠른 추가 모아서 다시 저장', () => {
+  const put = (id: string, title: string, ago: number) =>
+    putDraft('live', 'task-quick', undefined, { uid: id, at: new Date(Date.now() - ago).toISOString(), patch: { title, scope: 'personal', business_id: null } });
+  beforeEach(() => {
+    const store: Record<string, string> = {};
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => store[k] ?? null,
+      setItem: (k: string, v: string) => void (store[k] = v),
+      removeItem: (k: string) => void delete store[k],
+    });
+  });
+
+  it('여러 건을 한 번에 알리고, 누르면 먼저 적은 것부터 같은 번호로 저장한다', async () => {
+    const ids = [newId(), newId(), newId()];
+    ids.forEach((id, i) => put(id, `일 ${i + 1}`, 3000 - i * 1000));
+    announceUnsaved('live');
+    expect(messages()).toEqual(['업무 3건을 저장하지 못했어요']);
+    press('다시 저장');
+    await vi.waitFor(() => expect(messages()).toContain('업무 3건을 등록했어요'));
+    expect(onServer('tasks').map((t) => [t.id, t.title])).toEqual(ids.map((id, i) => [id, `일 ${i + 1}`]));
+    expect(unsavedQuickAdds('live')).toEqual([]);
+  });
+
+  it('도중에 또 끊기면 저장한 것은 빼고 남은 것만 다시 알린다(끊김 안내를 건수만큼 띄우지 않는다)', async () => {
+    ['가', '나', '다', '라'].forEach((t, i) => put(newId(), t, 4000 - i * 1000));
+    announceUnsaved('live');
+    const insert = server.insert.bind(server);
+    let n = 0;
+    server.insert = (async (t: TableName, row: never) => {
+      if (++n > 2) throw new NetworkError();
+      return insert(t, row);
+    }) as typeof server.insert;
+    press('다시 저장');
+    await vi.waitFor(() => expect(messages()).toContain('업무 2건을 저장하지 못했어요'));
+    expect(n).toBe(3); // 한 건이 끊기면 나머지는 보내 보지 않는다
+    expect(onServer('tasks').map((t) => t.title)).toEqual(['가', '나']);
+  });
+
+  it('실은 저장되어 있던 것은 세지 않는다', async () => {
+    const id = newId();
+    await seed('tasks', makeTask({ id, title: '이미 저장됨' }));
+    put(id, '이미 저장됨', 1000);
+    announceUnsaved('live');
+    expect(messages()).toEqual([]);
+    expect(readDrafts('live', 'task-quick')).toEqual([]);
   });
 });
 

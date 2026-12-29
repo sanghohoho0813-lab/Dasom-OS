@@ -9,6 +9,7 @@
  * 처음 한 번 v1 → v2:sample로 복사하며, 사용자가 이름을 바꾸지 않은 가상 사업체만 새 이름으로 옮긴다.
  */
 import { buildSeed, type DemoExperience } from './demoSeed';
+import { createSentLog, strip } from './compare';
 import { ConflictError, RepoError, type Repository } from './types';
 import { LEGACY_NAMES, nameKey, placeholderNames, placeholderShortNames, PRESET_FALLBACK, type PresetBusiness } from '../preset';
 import type { DataSnapshot, Id, Profile, RowByTable, TableName } from '../types';
@@ -287,6 +288,7 @@ export function createDemoRepo(opts: { experience?: DemoExperience; preset?: rea
     return seed;
   };
 
+  const sent = createSentLog();
   return {
     mode: 'demo',
     experience,
@@ -308,8 +310,14 @@ export function createDemoRepo(opts: { experience?: DemoExperience; preset?: rea
     async insert<T extends TableName>(table: T, row: RowByTable[T]) {
       const s = ensure();
       const list = s[table] as RowByTable[T][];
+      const body = strip(row);
+      const mine = sent.has(row.id);
+      sent.add(row.id, body);
       const existing = list.find((r) => r.id === row.id);
-      if (existing) return existing; // 멱등
+      if (existing) {
+        const diff = sent.settle(body, existing, mine);
+        return Object.keys(diff).length ? this.update(table, row.id, diff as Partial<RowByTable[T]>, existing.version) : existing;
+      }
       const now = new Date().toISOString();
       const full = { ...row, version: 1, created_at: row.created_at ?? now, updated_at: now } as RowByTable[T];
       list.push(full);

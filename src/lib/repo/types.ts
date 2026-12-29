@@ -11,7 +11,10 @@ export interface Repository {
   /** DEMO 전용: 기본 체험 / 예시 데이터 체험 */
   experience?: DemoExperience;
   load(): Promise<DataSnapshot>;
-  /** 같은 id 재전송 시 중복 생성하지 않는다(멱등) */
+  /**
+   * 같은 id를 다시 보내도 두 번 만들지 않는다. 이미 있는 것이 '이 화면이 보낸 그대로'면 달라진 칸만 맞추고,
+   * 다른 창·기기가 만들었거나 고친 것이면 덮어쓰지 않고 TakenError를 낸다(어떻게 할지는 store가 정한다).
+   */
   insert<T extends TableName>(table: T, row: RowByTable[T]): Promise<RowByTable[T]>;
   /** expectedVersion이 서버 값과 다르면 ConflictError */
   update<T extends TableName>(
@@ -41,6 +44,17 @@ export class ConflictError extends Error {
   constructor() {
     super('다른 기기에서 먼저 수정된 항목입니다.');
     this.name = 'ConflictError';
+  }
+}
+
+/** 같은 번호의 항목이 이미 있고, 이 화면이 보낸 그대로가 아니다. mine: 이 화면도 그 번호로 보낸 적이 있음 */
+export class TakenError extends Error {
+  constructor(
+    readonly existing: RowByTable[TableName],
+    readonly mine: boolean,
+  ) {
+    super('이미 있는 항목입니다.');
+    this.name = 'TakenError';
   }
 }
 

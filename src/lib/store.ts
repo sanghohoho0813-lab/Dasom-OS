@@ -7,11 +7,11 @@
  * - 같은 브라우저의 다른 탭/미리보기 프레임에는 BroadcastChannel로 변경을 알린다.
  */
 import { create } from 'zustand';
-import { AuthRequiredError, ConflictError, NetworkError, type Repository } from './repo/types';
+import { AuthRequiredError, ConflictError, NetworkError, TakenError, type Repository } from './repo/types';
 import { toast } from './toast';
 import { claimLiveDrafts, clearDrafts, spaceOf } from './drafts';
 import { changedFields } from './domain';
-import { newId } from './factory';
+import { deriveId, newId } from './factory';
 import type { AppMode, DataSnapshot, Id, Profile, RowByTable, TableName } from './types';
 import type { DemoExperience } from './repo/demoSeed';
 import { useUI } from './ui';
@@ -105,8 +105,9 @@ function markReached(reached: boolean) {
 export async function initData(r: Repository): Promise<void> {
   repo = r;
   useData.setState({ status: 'loading', error: null, mode: r.mode, experience: r.experience ?? null });
+  const reading = startReading();
   try {
-    const snap = await r.load();
+    const snap = keepWritten(await r.load(), reading);
     if (r.mode === 'live') claimLiveDrafts(snap.profile.user_id);
     useData.setState({ ...snap, status: 'ready', lastSyncedAt: new Date().toISOString() });
     markReached(true);
@@ -115,8 +116,12 @@ export async function initData(r: Repository): Promise<void> {
     }
   } catch (e) {
     if (handleAuth(e)) return;
-    if (e instanceof NetworkError) markReached(false);
-    useData.setState({ status: 'error', error: e instanceof Error ? e.message : '데이터를 불러오지 못했어요.' });
+    const lost = e instanceof NetworkError;
+    if (lost) markReached(false);
+    // 끊김의 기본 문구는 '저장하지 못했어요'라 여기서는 맞지 않는다
+    useData.setState({ status: 'error', error: lost ? '인터넷 연결이 불안정해요. 연결되면 자동으로 다시 불러와요.' : e instanceof Error ? e.message : '데이터를 불러오지 못했어요.' });
+  } finally {
+    readings.delete(reading);
   }
   if (typeof BroadcastChannel !== 'undefined' && !channel) {
     channel = new BroadcastChannel('dasom-sync');
@@ -150,8 +155,26 @@ function sameRow(a: object, b: object): boolean {
   return kx.every((k) => x[k] === y[k] || (typeof x[k] === 'object' && x[k] !== null && JSON.stringify(x[k]) === JSON.stringify(y[k])));
 }
 
-/** 지금 읽는 동안 쓴 항목들. 읽어 온 것은 그 쓰기보다 옛것일 수 있다 */
-let writtenWhileReading: Set<string> | null = null;
+/** 지금 진행 중인 읽기마다, 그 읽기 동안 쓴 항목들. 읽어 온 것은 그 쓰기보다 옛것일 수 있다 */
+const readings = new Set<Set<string>>();
+function startReading(): Set<string> {
+  const written = new Set(queues.keys());
+  readings.add(written);
+  return written;
+}
+
+/** 읽는 동안 쓴 것은(끝난 것도) 화면의 값을 유지한다. 방금 완료한 업무가 옛 상태로 되돌아가거나, 첫 화면을 여는 동안 추가한 업무가 사라지지 않게 */
+function keepWritten(snap: DataSnapshot, written: ReadonlySet<string>): DataSnapshot {
+  const cur = useData.getState();
+  const tables = snap as unknown as Record<TableName, { id: Id }[]>;
+  for (const t of SYNC_TABLES) {
+    const mine = cur[t] as { id: Id }[];
+    const next = written.size ? [...tables[t].filter((r) => !written.has(r.id)), ...mine.filter((r) => written.has(r.id))] : tables[t];
+    tables[t] = reuseRows(mine, next);
+  }
+  if (written.has('profile') || sameRow(cur.profile, snap.profile)) snap.profile = cur.profile;
+  return snap;
+}
 /** 읽는 동안의 쓰기가 끊겨 서버에 들어갔는지 모름 → 한 번 더 읽어 맞춘다 */
 let unsure = false;
 /** 다음에 서버 내용을 제대로 읽었을 때 한 번 실행할 일 */
@@ -169,21 +192,12 @@ export function refreshData(opts: { fresh?: boolean } = {}): Promise<boolean> {
   if (refreshing) return opts.fresh ? refreshing.then(() => refreshData()) : refreshing;
   refreshing = (async () => {
     let ok = false;
+    let reading: Set<string> | undefined;
     try {
       await Promise.all([...queues.values()].map((p) => p.catch(() => undefined)));
-      writtenWhileReading = new Set(queues.keys());
+      reading = startReading();
       unsure = false;
-      const snap = await repo!.load();
-      // 읽는 동안 쓴 것은(끝난 것도) 화면의 값을 유지한다. 방금 완료한 업무가 옛 상태로 되돌아가 보이지 않게
-      const pending = writtenWhileReading;
-      const cur = useData.getState();
-      const tables = snap as unknown as Record<TableName, { id: Id }[]>;
-      for (const t of SYNC_TABLES) {
-        const mine = cur[t] as { id: Id }[];
-        const next = pending.size ? [...tables[t].filter((r) => !pending.has(r.id)), ...mine.filter((r) => pending.has(r.id))] : tables[t];
-        tables[t] = reuseRows(mine, next);
-      }
-      if (pending.has('profile') || sameRow(cur.profile, snap.profile)) snap.profile = cur.profile;
+      const snap = keepWritten(await repo!.load(), reading);
       useData.setState({ ...snap, status: 'ready', error: null, lastSyncedAt: new Date().toISOString() });
       markReached(true);
       ok = true;
@@ -195,7 +209,7 @@ export function refreshData(opts: { fresh?: boolean } = {}): Promise<boolean> {
       }
     } finally {
       refreshing = null;
-      writtenWhileReading = null;
+      if (reading) readings.delete(reading);
     }
     if (ok && unsure) void refreshData();
     else if (ok) for (const run of afterSync.splice(0)) run();
@@ -252,7 +266,7 @@ function enqueue<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prev = queues.get(key) ?? Promise.resolve();
   const next = prev.catch(() => undefined).then(fn);
   queues.set(key, next);
-  writtenWhileReading?.add(key);
+  for (const written of readings) written.add(key);
   next.finally(() => {
     if (queues.get(key) === next) queues.delete(key);
   }).catch(() => undefined);
@@ -277,6 +291,13 @@ export interface EditorSave {
   conflict: boolean;
 }
 
+/** 고치려는 항목이 그사이 화면에서 사라짐(등록 실패·다른 곳에서 영구 삭제). 저장했다고 하지 않는다(7차) */
+class RowGoneError extends Error {
+  constructor() {
+    super('이미 삭제된 항목이라 저장할 수 없어요.');
+  }
+}
+
 function failToast(e: unknown) {
   if (handleAuth(e)) return;
   if (e instanceof NetworkError) {
@@ -297,26 +318,56 @@ function sameText(a: object, b: object): boolean {
   return Object.keys(changedFields(pick(a), pick(b))).length === 0;
 }
 
-export async function createRow<T extends TableName>(table: T, input: RowByTable[T]): Promise<RowByTable[T] | null> {
-  // 같은 번호의 항목이 이미 있다 = 앞의 저장이 실은 들어갔다(응답만 못 받음)
-  const have = getRow(table, input.id);
-  // 그 뒤에 고치거나 지웠으면 덮어쓰지 않는다: 글이 같으면 이미 저장된 것이고, 다르면 새 항목으로 만든다
-  const touched = !!have && (!!have.deleted_at || have.version > 1);
-  if (touched && !have.deleted_at && sameText(have, input)) return have;
-  const row = touched ? { ...input, id: newId() } : input;
-  // 화면에 두 번 보이지 않게 바꿔 넣는다
-  setRows(table, (rows) => [...rows.filter((r) => r.id !== row.id), row]);
-  try {
-    const saved = await enqueue(row.id, () => getRepo().insert(table, row));
-    setRows(table, (rows) => rows.map((r) => (r.id === row.id ? ({ ...r, ...saved } as RowByTable[T]) : r)));
-    markReached(true);
-    notifyChanged();
-    return saved;
-  } catch (e) {
-    // 앞의 저장이 들어가 있던 항목이면 서버에 있는 그대로 되돌린다(화면에서 사라지지 않게)
-    setRows(table, (rows) => [...rows.filter((r) => r.id !== row.id), ...(have && have.id === row.id ? [have] : [])]);
-    failToast(e);
-    return null;
+/** 서버가 받아들인 결과를 화면에 넣는다. 그 뒤에 또 고친 것이 줄 서 있으면 그 값을 옛것으로 되돌리지 않는다 */
+function place<T extends TableName>(table: T, saved: RowByTable[T]) {
+  const { version, created_at, updated_at } = saved;
+  const later = queues.has(saved.id);
+  setRows(table, (rows) => rows.map((r) => (r.id === saved.id ? ({ ...r, ...(later ? { version, created_at, updated_at } : saved) } as RowByTable[T]) : r)));
+}
+
+/** 화면에 먼저 보였지만 끝내 등록하지 못한 항목. 삭제된 것과 구분한다 */
+const unsent = new Set<Id>();
+export const isUnsent = (id: Id): boolean => unsent.has(id);
+
+/**
+ * 새 항목 등록.
+ * derived: 앱이 정한 번호(deriveId)로 만드는 항목. 누가 먼저 만들었든 같은 일이므로, 이미 있으면 그것을 그대로 쓴다.
+ */
+export async function createRow<T extends TableName>(table: T, input: RowByTable[T], opts: { derived?: boolean } = {}): Promise<RowByTable[T] | null> {
+  let row = input;
+  for (let n = 1; ; n++) {
+    const { id } = row;
+    // 이미 화면에 있으면 = 앞의 저장이 실은 들어갔다(응답만 못 받음). 결과가 나온 뒤에 맞춘다
+    const have = getRow(table, id);
+    if (!have) setRows(table, (rows) => [...rows, row]);
+    try {
+      const saved = await enqueue(id, () => getRepo().insert(table, row));
+      unsent.delete(id);
+      place(table, saved);
+      markReached(true);
+      notifyChanged();
+      return saved;
+    } catch (e) {
+      const taken = e instanceof TakenError;
+      if (!have) {
+        if (!taken) unsent.add(id); // 화면에서 빠지기 전에 적어 둔다(열려 있던 시트가 '삭제됨'으로 알리지 않게)
+        setRows(table, (rows) => rows.filter((r) => r.id !== id));
+      }
+      if (!taken) {
+        failToast(e);
+        return null;
+      }
+      // 이미 있는 번호이고, 이 화면이 보낸 그대로가 아니다 → 어떤 경우에도 덮어쓰지 않는다
+      const existing = e.existing as RowByTable[T];
+      const done = 'status' in existing && existing.status === 'done';
+      if (!existing.deleted_at && (opts.derived || (e.mine && !done && sameText(existing, input)))) {
+        // 앱이 정한 번호이거나, 내가 보낸 것이 들어간 뒤 다른 곳에서 날짜 등을 고친 것 → 이미 저장된 것이다
+        setRows(table, (rows) => [...rows.filter((r) => r.id !== id), existing]);
+        return existing;
+      }
+      // 다른 창·기기가 같은 번호로 다른 글을 저장했거나, 그 뒤에 완료·삭제했다 → 새 항목으로 남긴다
+      row = { ...input, id: n < 5 ? deriveId(`${input.id}:${n}`) : newId() };
+    }
   }
 }
 
@@ -335,12 +386,9 @@ export async function patchRow<T extends TableName>(
   try {
     await enqueue(id, async () => {
       const latest = getRow(table, id);
-      if (!latest) return;
-      const saved = await getRepo().update(table, id, patch, latest.version);
-      setRows(table, (rows) =>
-        rows.map((r) => (r.id === id ? ({ ...r, version: saved.version, updated_at: saved.updated_at } as RowByTable[T]) : r)),
-      );
-    });
+      if (!latest) throw new RowGoneError();
+      return getRepo().update(table, id, patch, latest.version);
+    }).then((saved) => place(table, saved));
     markReached(true);
     notifyChanged();
     return true;
@@ -352,7 +400,8 @@ export async function patchRow<T extends TableName>(
       editor.conflict = true; // 편집기가 최신 내용을 읽고 직접 알린다
       return false;
     }
-    failToast(e);
+    // 등록 자체가 실패한 항목이면 그쪽에서 이미 알렸다
+    if (!(e instanceof RowGoneError && unsent.has(id))) failToast(e);
     return false;
   }
 }

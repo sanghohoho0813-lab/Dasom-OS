@@ -181,10 +181,13 @@ export function Overlay({
         const els = Array.from(panelRef.current.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
           (el) => el.offsetParent !== null && !el.closest('[inert]'),
         );
-        if (!els.length) return;
         const first = els[0];
         const last = els[els.length - 1];
-        if (e.shiftKey && document.activeElement === first) {
+        // 저장하는 동안 입력이 잠기면 포커스가 시트 밖으로 빠진다 → 뒤의 화면으로 넘어가지 않게 시트 안으로 돌린다
+        if (!first || !panelRef.current.contains(document.activeElement)) {
+          e.preventDefault();
+          (e.shiftKey ? last : first)?.focus();
+        } else if (e.shiftKey && document.activeElement === first) {
           e.preventDefault();
           last.focus();
         } else if (!e.shiftKey && document.activeElement === last) {

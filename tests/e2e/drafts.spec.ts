@@ -380,3 +380,66 @@ test('안내에 손가락·마우스를 올려 둔 동안에는 사라지지 않
   await expect(page.getByTestId('toast')).toHaveCount(1);
   await expect(page.getByTestId('toast')).toHaveCount(0, { timeout: 9000 });
 });
+
+test('빠른 메모: 두 창에 같은 글이 떠 있을 때 한 창에서 저장하면, 다른 창의 다음 메모가 덮어쓰지 않음', async ({ page }) => {
+  await enterDemo(page, '/notes', { experience: 'basic' });
+  const input = (p: Page) => p.getByTestId('note-quick-input');
+  await input(page).fill('첫 메모');
+  const other = await page.context().newPage();
+  await other.goto('/notes');
+  await expect(input(other)).toHaveValue('첫 메모'); // 쓰던 글이 되살아난다
+  await other.getByTestId('note-quick-save').click();
+  await expect(input(other)).toHaveValue('');
+  await page.bringToFront();
+  await expect(input(page)).toHaveValue(''); // 이미 저장된 글이므로 비운다
+  await input(page).fill('둘째 메모');
+  await page.getByTestId('note-quick-save').click();
+  await expect(input(page)).toHaveValue('');
+  for (const t of ['첫 메모', '둘째 메모']) await expect(page.getByTestId('note-row').filter({ hasText: t })).toHaveCount(1);
+  expect(await draftKeys(page)).toEqual([]);
+});
+
+test('연락처: 다른 창에서 바꾼 전화번호를 되돌리지 않고, 고치다가 다른 연락처를 눌러도 이어 쓸 수 있음', async ({ page }) => {
+  await enterDemo(page, '/businesses', { experience: 'basic' });
+  await page.getByTestId('biz-row').first().locator('a').first().click();
+  const box = (p: Page) => p.getByTestId('contacts');
+  const field = (p: Page, label: string) => box(p).getByLabel(label, { exact: true });
+  const save = (p: Page) => box(p).getByRole('button', { name: '저장', exact: true }).click();
+  for (const name of ['시험 담당 갑', '시험 담당 을']) {
+    await box(page).getByRole('button', { name: '추가' }).click();
+    await field(page, '이름').fill(name);
+    await save(page);
+    await expect(field(page, '이름')).toHaveCount(0);
+  }
+  const pick = (p: Page, name: string) => box(p).getByRole('button').filter({ hasText: name }).first().click();
+
+  // 이 창은 메모만, 다른 창은 전화번호만 고친다
+  await pick(page, '시험 담당 갑');
+  await field(page, '메모').fill('이 창에서 적은 메모');
+  const other = await page.context().newPage();
+  await other.goto(page.url());
+  await pick(other, '시험 담당 갑');
+  await field(other, '전화').fill('010-0000-1111');
+  await save(other);
+  await expect(field(other, '이름')).toHaveCount(0);
+  await page.bringToFront();
+  await save(page);
+  await expect(field(page, '이름')).toHaveCount(0);
+  await pick(page, '시험 담당 갑');
+  await expect(field(page, '전화')).toHaveValue('010-0000-1111');
+  await expect(field(page, '메모')).toHaveValue('이 창에서 적은 메모');
+
+  // 고치던 중 다른 연락처를 누름 → 이어 쓰기로 되살린다
+  await field(page, '메모').fill('이 창에서 적은 메모에 길게 덧붙임');
+  await pick(page, '시험 담당 을');
+  await expect(field(page, '이름')).toHaveValue('시험 담당 을');
+  await resumeToast(page).getByTestId('toast-action').click();
+  await expect(field(page, '이름')).toHaveValue('시험 담당 갑');
+  await expect(field(page, '메모')).toHaveValue('이 창에서 적은 메모에 길게 덧붙임');
+  await save(page);
+  await expect(field(page, '이름')).toHaveCount(0);
+  // 바꾼 것이 없으면 다른 연락처로 옮겨도 묻지 않는다
+  await pick(page, '시험 담당 갑');
+  await pick(page, '시험 담당 을');
+  await expect(resumeToast(page)).toHaveCount(0);
+});

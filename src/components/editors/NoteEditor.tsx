@@ -6,7 +6,7 @@ import { relativeTime } from '@/lib/dates';
 import { useSlow } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { ui, useUI } from '@/lib/ui';
-import type { Note } from '@/lib/types';
+import type { Note, Task } from '@/lib/types';
 import { Overlay } from '../ui/Overlay';
 import { Button, Switch, TextArea } from '../ui/primitives';
 import { OwnerPicker, type Owner, SaveLock, SHEET_FOOTER } from './controls';
@@ -64,13 +64,16 @@ function NoteForm({
   const convert = async () => {
     if (saving || !note || !body.trim()) return;
     setSaving(true);
-    const saved = await edit.submit(form, (patch, editor) => updateNote(note.id, patch, editor));
-    if (saved) draft.rebase();
-    const t = saved ? await convertNoteToTask(note.id) : null;
+    let task: Task | null = null;
+    // 전환하는 동안 시트를 닫아도 '저장하지 않고 닫았어요'라고 하지 않게 저장으로 감싼다
+    const ok = await draft.save(async () => {
+      if (!(await edit.submit(form, (patch, editor) => updateNote(note.id, patch, editor)))) return false;
+      draft.rebase();
+      task = await convertNoteToTask(note.id);
+      return !!task;
+    });
     setSaving(false);
-    if (!t) return;
-    draft.settle();
-    if (draft.isOpen()) onConverted(t.id);
+    if (ok && task && draft.isOpen()) onConverted((task as Task).id);
   };
 
   return (
@@ -174,7 +177,7 @@ export function NoteEditor() {
         <p className="py-8 text-center text-ink-3">삭제되었거나 찾을 수 없는 메모예요.</p>
       ) : (
         <NoteForm
-          key={`${key}:${st.id ?? 'new'}`}
+          key={`${key}:${st.id ?? 'new'}:${st.resume ?? ''}`}
           note={note}
           preset={st.preset}
           resume={st.resume}

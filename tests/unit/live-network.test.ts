@@ -6,7 +6,8 @@
 import { createClient } from '@supabase/supabase-js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { makeTask } from '@/lib/factory';
-import { createSupabaseRepo, sameValue } from '@/lib/repo/supabase';
+import { sameValue } from '@/lib/repo/compare';
+import { createSupabaseRepo } from '@/lib/repo/supabase';
 import { AuthRequiredError, ConflictError, NetworkError, RepoError } from '@/lib/repo/types';
 import type { Task } from '@/lib/types';
 
@@ -103,13 +104,24 @@ describe('새로 저장(insert)', () => {
     expect(server.bodies.at(-1)).toEqual({ title: '거래처 회신 확인' });
   });
 
+  it('이 화면이 보낸 적 없는 번호가 이미 있으면(다른 창·기기) 덮어쓰지 않고 알린다', async () => {
+    const t = task();
+    server.rows.set(t.id, { ...t, title: '다른 창의 글', version: 1 } as unknown as Row);
+    expect(await settle(repo.insert('tasks', t))).toMatchObject({ name: 'TakenError', mine: false });
+    expect(server.rows.get(t.id)!.title).toBe('다른 창의 글');
+    expect(server.log).not.toContain('PATCH');
+    // 내용까지 같으면 이미 저장된 것이다
+    server.rows.set(t.id, { ...t, version: 1 } as unknown as Row);
+    expect(await settle(repo.insert('tasks', t))).toMatchObject({ id: t.id, version: 1 });
+  });
+
   it('들어간 뒤에 다른 기기에서 고친 항목이면 옛 입력으로 덮어쓰지 않는다', async () => {
     const t = task();
     server.always = 'lost-response';
     await settle(repo.insert('tasks', t));
     server.always = null;
     server.rows.set(t.id, { ...server.rows.get(t.id)!, title: '다른 기기', version: 2 });
-    expect(await settle(repo.insert('tasks', { ...t, title: '이어 쓴 것' }))).toBeInstanceOf(ConflictError);
+    expect(await settle(repo.insert('tasks', { ...t, title: '이어 쓴 것' }))).toMatchObject({ name: 'TakenError', mine: true, existing: { title: '다른 기기' } });
     expect(server.rows.get(t.id)!.title).toBe('다른 기기');
   });
 
@@ -156,6 +168,21 @@ describe('고치기(update)', () => {
     server.rows.set(t.id, { ...server.rows.get(t.id)!, title: '다른 기기', version: 2 });
     expect(await settle(repo.update('tasks', t.id, { title: '내 것' }, 1))).toBeInstanceOf(ConflictError);
     expect(server.rows.get(t.id)!.title).toBe('다른 기기');
+  });
+
+  it('답을 잃은 적이 없으면, 다른 기기가 같은 값으로 바꾼 것을 내 저장으로 보지 않는다(그 기기의 다른 변경을 가리지 않게)', async () => {
+    const t = task();
+    await settle(repo.insert('tasks', t));
+    // PC가 상태와 메모를 함께 바꿨고, 화면이 옛것인 휴대폰이 같은 상태로 바꾼다
+    server.rows.set(t.id, { ...server.rows.get(t.id)!, status: 'waiting', memo: 'PC에서 쓴 메모', version: 2 });
+    expect(await settle(repo.update('tasks', t.id, { status: 'waiting' }, 1))).toBeInstanceOf(ConflictError);
+    // 예전 버전에서 답을 잃었던 기록은 그 뒤 버전에 쓰이지 않는다
+    server.always = 'unreachable';
+    await settle(repo.update('tasks', t.id, { status: 'todo' }, 2));
+    server.always = null;
+    server.rows.set(t.id, { ...server.rows.get(t.id)!, version: 5 });
+    server.rows.set(t.id, { ...server.rows.get(t.id)!, status: 'todo', version: 6 });
+    expect(await settle(repo.update('tasks', t.id, { status: 'todo' }, 5))).toBeInstanceOf(ConflictError);
   });
 
   it('내 값과 같아도 그 뒤에 더 바뀌었으면(버전 차이 2 이상) 충돌로 본다', async () => {

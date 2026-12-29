@@ -3,7 +3,7 @@
  * 사업체 상세 — 이름·상태·다음 핵심 업무를 먼저, 나머지는 탭으로 단계적 노출
  */
 import Link from 'next/link';
-import { Suspense, useMemo, useState } from 'react';
+import { Suspense, useMemo, useRef, useState } from 'react';
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowLeft,
@@ -20,12 +20,13 @@ import {
   Trash2,
   UserRound,
 } from 'lucide-react';
-import { addMilestone, saveContact, saveLink, softDelete, updateMilestone } from '@/lib/actions';
+import { addContact, addMilestone, saveLink, softDelete, updateContact, updateMilestone, type ContactFields } from '@/lib/actions';
 import { addDays, formatShortDate } from '@/lib/dates';
 import {
   MILESTONE_STATUS_LABEL,
   alive,
   businessProgress,
+  changedFields,
   expandEvents,
   firstOfEach,
   groupOpenTasks,
@@ -39,9 +40,11 @@ import {
 import { useSubmitOnce, useToday } from '@/lib/hooks';
 import { useData } from '@/lib/store';
 import { ui } from '@/lib/ui';
-import type { Business, Contact, Milestone, MilestoneStatus } from '@/lib/types';
+import type { Business, Contact, Id, Milestone, MilestoneStatus } from '@/lib/types';
 import { BizIcon, StatusPill } from '@/components/biz/visual';
 import { AxLink } from '@/components/biz/AxLink';
+import { showResumeToast } from '@/components/editors/useDraft';
+import { createEditSession } from '@/components/editors/useEditBase';
 import { EventRow, MoreLink, NoteRow, RowList, TaskRow } from '@/components/items';
 import { QuickAdd } from '@/components/QuickAdd';
 import { Button, Card, cx, EmptyState, IconButton, TextInput } from '@/components/ui/primitives';
@@ -235,17 +238,45 @@ function Links({ biz }: { biz: Business }) {
   );
 }
 
+type ContactForm = { [K in keyof ContactFields]: string };
+const contactForm = (c?: Contact): ContactForm => ({ name: c?.name ?? '', role: c?.role ?? '', phone: c?.phone ?? '', email: c?.email ?? '', memo: c?.memo ?? '' });
+
+/** 연락처 입력 한 벌. 고칠 때는 연 시점의 값을 기억해 바꾼 칸만 저장한다(다른 편집 시트와 같은 충돌 규칙, D52) */
+interface ContactEdit {
+  id?: Id;
+  start: ContactForm;
+  form: ContactForm;
+  session?: ReturnType<typeof createEditSession<'contacts'>>;
+}
+
 function Contacts({ biz }: { biz: Business }) {
   const contacts = useData((s) => s.contacts);
   const list = alive(contacts).filter((c) => c.business_id === biz.id);
-  const [edit, setEdit] = useState<Partial<Contact> | null>(null);
+  const [edit, setEdit] = useState<ContactEdit | null>(null);
   const [submit, saving] = useSubmitOnce();
+  const shown = useRef(edit);
+  shown.current = edit;
+  /** 바꿔 열거나 닫을 때, 쓰던 것이 있으면 `이어 쓰기`로 되돌릴 수 있게 한다 */
+  const swap = (next: ContactEdit | null) => {
+    if (saving) return; // 저장하는 중에는 그대로 둔다(곧 닫힌다)
+    const was = shown.current;
+    setEdit(next);
+    if (was && Object.keys(changedFields(was.start, was.form)).length) showResumeToast('저장하지 않고 닫았어요', 8000, () => swap(was));
+  };
+  const open = (c?: Contact) => {
+    if (c && edit?.id === c.id) return; // 고치고 있는 것을 다시 눌러도 쓰던 글을 지우지 않는다
+    swap({ id: c?.id, start: contactForm(c), form: contactForm(c), session: c && createEditSession('contacts', c) });
+  };
+  const set = (k: keyof ContactForm) => (e: React.ChangeEvent<HTMLInputElement>) => {
+    const v = e.target.value;
+    setEdit((cur) => cur && { ...cur, form: { ...cur.form, [k]: v } });
+  };
   return (
     <section aria-label="연락처" data-testid="contacts">
       <SectionTitle
         action={
           !edit && (
-            <button type="button" onClick={() => setEdit({})} className="press inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
+            <button type="button" onClick={() => open()} className="press inline-flex min-h-11 items-center gap-1 rounded-xl px-2 text-[0.9375rem] font-semibold text-soft-fg">
               <Plus size={17} aria-hidden="true" />
               연락처 추가
             </button>
@@ -261,7 +292,7 @@ function Contacts({ biz }: { biz: Business }) {
         <ul className="divide-y divide-line">
           {list.map((c) => (
             <li key={c.id} className="flex items-center gap-2 py-2.5">
-              <button type="button" onClick={() => setEdit(c)} className="press flex min-w-0 flex-1 items-center gap-3 text-left">
+              <button type="button" onClick={() => open(c)} className="press flex min-w-0 flex-1 items-center gap-3 text-left">
                 <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-surface-2 text-ink-2">
                   <UserRound size={18} aria-hidden="true" />
                 </span>
@@ -291,18 +322,19 @@ function Contacts({ biz }: { biz: Business }) {
             className="grid gap-2 py-3 sm:grid-cols-2"
             onSubmit={(e) => {
               e.preventDefault();
+              const { id, form, session } = edit;
               void submit(
-                JSON.stringify(edit),
-                (rowId) => saveContact(biz.id, { ...edit, name: edit.name ?? '' }, edit.id, rowId),
-                () => setEdit(null),
+                JSON.stringify([id, form]),
+                (rowId) => (id && session ? session.submit(form, (patch, editor) => updateContact(id, patch, editor)) : addContact(biz.id, form, rowId)),
+                () => setEdit((cur) => (cur && cur.id === id ? null : cur)),
               );
             }}
           >
-            <TextInput readOnly={saving} aria-label="이름" autoFocus value={edit.name ?? ''} onChange={(e) => setEdit({ ...edit, name: e.target.value })} placeholder="이름" maxLength={60} />
-            <TextInput readOnly={saving} aria-label="역할" value={edit.role ?? ''} onChange={(e) => setEdit({ ...edit, role: e.target.value })} placeholder="역할 (예: 담당 세무사)" maxLength={60} />
-            <TextInput readOnly={saving} aria-label="전화" type="tel" inputMode="tel" value={edit.phone ?? ''} onChange={(e) => setEdit({ ...edit, phone: e.target.value })} placeholder="전화번호" maxLength={40} />
-            <TextInput readOnly={saving} aria-label="이메일" type="email" inputMode="email" value={edit.email ?? ''} onChange={(e) => setEdit({ ...edit, email: e.target.value })} placeholder="이메일" maxLength={200} />
-            <TextInput readOnly={saving} aria-label="메모" className="sm:col-span-2" value={edit.memo ?? ''} onChange={(e) => setEdit({ ...edit, memo: e.target.value })} placeholder="메모 (선택)" maxLength={2000} />
+            <TextInput readOnly={saving} aria-label="이름" autoFocus value={edit.form.name} onChange={set('name')} placeholder="이름" maxLength={60} />
+            <TextInput readOnly={saving} aria-label="역할" value={edit.form.role} onChange={set('role')} placeholder="역할 (예: 담당 세무사)" maxLength={60} />
+            <TextInput readOnly={saving} aria-label="전화" type="tel" inputMode="tel" value={edit.form.phone} onChange={set('phone')} placeholder="전화번호" maxLength={40} />
+            <TextInput readOnly={saving} aria-label="이메일" type="email" inputMode="email" value={edit.form.email} onChange={set('email')} placeholder="이메일" maxLength={200} />
+            <TextInput readOnly={saving} aria-label="메모" className="sm:col-span-2" value={edit.form.memo} onChange={set('memo')} placeholder="메모 (선택)" maxLength={2000} />
             <div className="flex gap-2 sm:col-span-2">
               {edit.id && (
                 <Button
@@ -315,10 +347,10 @@ function Contacts({ biz }: { biz: Business }) {
                   }}
                 />
               )}
-              <Button type="submit" variant="soft" disabled={!edit.name?.trim()} className="flex-1">
+              <Button type="submit" variant="soft" disabled={!edit.form.name.trim()} className="flex-1">
                 저장
               </Button>
-              <Button variant="ghost" onClick={() => setEdit(null)} className="px-4">
+              <Button variant="ghost" onClick={() => swap(null)} className="px-4">
                 닫기
               </Button>
             </div>

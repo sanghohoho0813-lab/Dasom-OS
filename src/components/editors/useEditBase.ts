@@ -41,9 +41,15 @@ const FIELD_LABEL: Record<string, string> = {
   end_time: '종료 시간',
   reminder_minutes: '알림',
   location: '장소',
+  role: '역할',
+  phone: '전화번호',
+  email: '이메일',
 };
 
 export type EditGuardResult<R> = { kind: 'save'; patch: Partial<R> } | { kind: 'unchanged' } | { kind: 'blocked' };
+
+const pickKeys = <R extends object>(payload: Partial<R>, tried: { patch: Partial<R> }[]): Partial<R> =>
+  Object.fromEntries(Object.entries(payload).filter(([k]) => tried.some((t) => k in t.patch))) as Partial<R>;
 
 export type EditUpdate<R> = (patch: Partial<R>, editor: EditorSave) => Promise<boolean>;
 
@@ -59,17 +65,25 @@ export type EditUpdate<R> = (patch: Partial<R>, editor: EditorSave) => Promise<b
 export function createEditSession<T extends TableName>(table: T, row: RowByTable[T] | undefined) {
   let base = row;
   let alive = true;
-  /** 저장을 눌렀지만 실패한 값. 서버에는 도착했을 수 있으므로, 나중에 이 값이 보여도 '다른 기기의 변경'이 아니다 */
-  const tried: Partial<RowByTable[T]>[] = [];
+  /**
+   * 저장을 눌렀지만 실패한 값. 서버에는 도착했을 수 있으므로
+   * - 나중에 이 값이 보여도 '다른 기기의 변경'이 아니고
+   * - 그 칸은 원래 값으로 되돌려 저장해도 '바뀐 것 없음'이 아니다(서버에는 앞의 값이 들어가 있을 수 있다).
+   */
+  let tried: { patch: Partial<RowByTable[T]>; version: number }[] = [];
+  const latestRow = () => (useData.getState()[table] as RowByTable[T][]).find((r) => r.id === row?.id);
   const isMine = (k: string, latest: RowByTable[T]) =>
-    tried.some((p) => k in p && !(k in changedFields(latest, { [k]: (p as Record<string, unknown>)[k] } as Partial<RowByTable[T]>)));
+    tried.some(({ patch: p }) => k in p && !(k in changedFields(latest, { [k]: (p as Record<string, unknown>)[k] } as Partial<RowByTable[T]>)));
 
   function guard(payload: Partial<RowByTable[T]>): EditGuardResult<RowByTable[T]> {
     const b = base;
     if (!b) return { kind: 'save', patch: payload };
-    const mine = changedFields(b, payload);
+    const latest = latestRow();
+    // 실패한 뒤로 서버 내용을 다시 읽지 못한 칸: 화면과 같아 보여도 다시 보낸다
+    const unsure = tried.filter((t) => t.version === latest?.version);
+    const resend = pickKeys(payload, unsure);
+    const mine = { ...resend, ...changedFields(b, payload), ...(tried.length && latest ? changedFields(latest, pickKeys(payload, tried)) : {}) };
     if (Object.keys(mine).length === 0) return { kind: 'unchanged' };
-    const latest = (useData.getState()[table] as RowByTable[T][]).find((r) => r.id === b.id);
     if (!latest || latest.deleted_at) {
       toast('이미 삭제된 항목이라 저장할 수 없어요.', { tone: 'error' });
       return { kind: 'blocked' };
@@ -77,7 +91,7 @@ export function createEditSession<T extends TableName>(table: T, row: RowByTable
     if (latest.version !== b.version) {
       const theirs = changedFields(b, latest as Partial<RowByTable[T]>);
       // 결과가 같은 값이거나(양쪽이 똑같이 바꿈) 내가 앞서 보낸 값이면 충돌이 아니다
-      const still = changedFields(latest, mine);
+      const still = { ...resend, ...changedFields(latest, mine) };
       if (Object.keys(still).length === 0) return { kind: 'unchanged' };
       const overlap = Object.keys(still).filter((k) => k in theirs && !isMine(k, latest));
       if (overlap.length) {
@@ -99,9 +113,7 @@ export function createEditSession<T extends TableName>(table: T, row: RowByTable
     if (g.kind === 'unchanged') return true;
     if (g.kind === 'blocked') return false;
     const editor: EditorSave = { conflict: false };
-    const ok = await update(g.patch, editor);
-    if (ok) return true;
-    tried.push(g.patch);
+    if (await send(g.patch, update, editor)) return true;
     if (!editor.conflict) return false;
     await refreshData({ fresh: true });
     if (!alive) return false;
@@ -109,7 +121,18 @@ export function createEditSession<T extends TableName>(table: T, row: RowByTable
     if (again.kind === 'unchanged') return true;
     if (again.kind === 'blocked') return false;
     // 두 번째도 충돌하면(그 사이 또 바뀜) 일반 안내와 새로 읽기로 넘긴다
-    return update(again.patch, { conflict: false });
+    return send(again.patch, update);
+  }
+
+  async function send(patch: Partial<RowByTable[T]>, update: EditUpdate<RowByTable[T]>, editor: EditorSave = { conflict: false }): Promise<boolean> {
+    if (!(await update(patch, editor))) {
+      tried.push({ patch, version: latestRow()?.version ?? 0 });
+      return false;
+    }
+    // 저장된 칸만 새 기준으로 올린다. 시트가 계속 열려 있을 때(메모 → 업무 전환 실패) 내 저장을 다른 기기의 변경으로 보지 않게
+    if (base) base = { ...base, ...patch };
+    tried = [];
+    return true;
   }
 
   /**

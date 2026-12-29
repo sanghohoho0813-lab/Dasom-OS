@@ -11,9 +11,11 @@ import { dropDraft, isAlreadySaved, putDraft, readDrafts } from '@/lib/drafts';
 import { newId } from '@/lib/factory';
 import { useSlow } from '@/lib/hooks';
 import { draftSpace, useData } from '@/lib/store';
+import { toast } from '@/lib/toast';
 import { ui } from '@/lib/ui';
 import { NoteRow } from '@/components/items';
 import { OwnerPicker, type Owner } from '@/components/editors/controls';
+import { carryOverEdits } from '@/components/editors/useDraft';
 import { filterToOwner, OwnerFilterBar, useCreateFilter, useFilterBusinesses, useOwnerFilterParam } from '@/components/OwnerFilter';
 import { Fab } from '@/components/ui/Fab';
 import { Button, Card, EmptyState, PageTitle, TextArea } from '@/components/ui/primitives';
@@ -40,6 +42,23 @@ function QuickNote({ createFilter }: { createFilter: OwnerFilter }) {
   // 메모의 번호는 쓰는 동안 그대로다. 저장에 실패해 다시 누르거나 화면을 다녀와서 눌러도 메모 하나만 생긴다(D59)
   const [uid, setUid] = useState(() => saved0?.uid ?? newId());
 
+  /** 입력칸을 새 메모로. 앞의 글과 같은 번호를 쓰면 앞의 메모를 덮어쓰게 된다 */
+  const renew = () => {
+    if (space) dropDraft(space, 'note-quick', undefined, uid);
+    setUid(newId());
+  };
+  // 저장하지 못했다고 한 메모가 실은 들어가 있었으면(응답만 못 받음, 다른 창에서 저장함) 입력칸을 새 메모로 바꾼다
+  const landed = useData((s) => (busy ? undefined : s.notes.find((n) => n.id === uid)));
+  useEffect(() => {
+    if (!landed) return;
+    renew();
+    if (landed.deleted_at || landed.body.trim() !== body.trim()) return; // 그사이 바꿔 적은 글은 남긴다
+    setBody('');
+    setPicked(null);
+    toast('메모를 저장했어요');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [landed]);
+
   useEffect(() => {
     if (!space) return;
     if (body.trim()) putDraft(space, 'note-quick', undefined, { uid, at: new Date().toISOString(), patch: { body, picked } });
@@ -51,10 +70,11 @@ function QuickNote({ createFilter }: { createFilter: OwnerFilter }) {
     setBusy(true);
     const saved = await addNote({ id: uid, body, ...owner });
     setBusy(false);
-    if (!saved) return;
-    // 저장하는 동안 다른 화면으로 갔어도 여기서 바로 지운다(화면이 없으면 아래 상태 변경은 아무 일도 하지 않는다)
-    if (space) dropDraft(space, 'note-quick', undefined, uid);
-    setUid(newId());
+    // 그사이 목록에서 이 메모를 열어 고치고 있었으면 메모 시트로 이어 준다
+    const draft = { uid, at: new Date().toISOString(), patch: { body, ...owner } };
+    if (!saved && !(space && carryOverEdits(space, 'notes', draft))) return;
+    // 저장하는 동안 다른 화면으로 갔어도 보관본은 여기서 바로 지운다(화면이 없으면 아래 상태 변경은 아무 일도 하지 않는다)
+    renew();
     setBody('');
     setShowOwner(false);
     setPicked(null);
@@ -68,7 +88,10 @@ function QuickNote({ createFilter }: { createFilter: OwnerFilter }) {
       <TextArea
         id="note-quick"
         value={body}
-        onChange={(e) => setBody(e.target.value)}
+        onChange={(e) => {
+          setBody(e.target.value);
+          if (!e.target.value.trim()) renew(); // 비우고 새로 쓰는 것은 다른 메모다
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
             e.preventDefault();

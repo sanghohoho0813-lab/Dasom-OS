@@ -5,6 +5,7 @@ import {
   clearDrafts,
   DRAFT_MAX_AGE_MS,
   dropDraft,
+  foldEdits,
   hasLiveDraft,
   interruptedDraft,
   isAlreadySaved,
@@ -135,5 +136,41 @@ describe('되살릴 때 아는 칸만', () => {
     const form = { title: '', memo: null as string | null, pinned: false, info: {} as object };
     expect(pickKnown(form, { title: '제목', memo: '글', pinned: 'yes', info: [1], owner_id: 'x' })).toEqual({ title: '제목', memo: '글' });
     expect(pickKnown({ due_on: '2026-01-01' as string | null }, { due_on: null })).toEqual({ due_on: null });
+  });
+});
+
+describe('2차 검토에서 나온 경우(7차)', () => {
+  it('새 항목: 적어 둔 것이 모두 저장되어 있으면, 비워 둔 칸을 앱이 채웠어도 남은 내용이 아니다', () => {
+    const row = { id: 'u1', title: '월세', memo: null, due_on: '2026-03-31' };
+    expect(isAlreadySaved([row], { uid: 'u1', at: at(), patch: { title: '월세', memo: '', due_on: null } })).toBe(true);
+    // 적은 글이 하나라도 다르면 남은 내용이다
+    expect(isAlreadySaved([row], { uid: 'u1', at: at(), patch: { title: '월세', memo: '더 적은 글' } })).toBe(false);
+  });
+
+  it('고치던 것: 이미 들어가 있으면 다시 묻지 않는다. 칸을 비운 것은 비운 대로 견준다', () => {
+    const row = { id: 't1', title: '월세', memo: '고친 메모' };
+    expect(isAlreadySaved([row], { uid: 'x', at: at(), patch: { memo: '고친 메모' } }, 't1')).toBe(true);
+    expect(isAlreadySaved([row], { uid: 'x', at: at(), patch: { memo: '' } }, 't1')).toBe(false);
+    expect(isAlreadySaved([row], { uid: 't1', at: at(), patch: { memo: '고친 메모' } }, '없는 항목')).toBe(false);
+  });
+
+  it('등록하지 못한 새 항목에, 그사이 고치던 것을 합친다(나중에 쓴 것이 이긴다)', () => {
+    put('live', 'tasks', 'new1', { uid: 'e1', at: at(2000), patch: { memo: '먼저', due_on: '2026-03-11' } });
+    put('live', 'tasks', 'new1', { uid: 'e2', at: at(1000), patch: { memo: '나중' } });
+    vi.useFakeTimers({ now: NOW });
+    const d = foldEdits('live', 'tasks', { uid: 'new1', at: at(), patch: { title: '빠른 추가', memo: null } });
+    vi.useRealTimers();
+    expect(d).toMatchObject({ uid: 'new1', patch: { title: '빠른 추가', memo: '나중', due_on: '2026-03-11' } });
+    expect(read('live', 'tasks', 'new1')).toBeNull(); // 되살릴 곳이 없는 것을 따로 남기지 않는다
+  });
+
+  it('빠른 추가는 여러 건을 모두 남기고(시트는 3건), 시트의 이어 쓰기로는 안내하지 않는다', () => {
+    for (let i = 0; i < 12; i++) {
+      put('live', 'task-quick', undefined, { uid: `q${i}`, at: at(1000 - i), patch: { title: `일 ${i}` } });
+      put('live', 'tasks', undefined, { uid: `s${i}`, at: at(1000 - i), patch: { title: `시트 ${i}` }, closed: true });
+    }
+    expect(readDrafts('live', 'task-quick', undefined, NOW)).toHaveLength(12);
+    expect(readDrafts('live', 'tasks', undefined, NOW)).toHaveLength(3);
+    expect(interruptedDraft('live', NOW)).toBeNull();
   });
 });

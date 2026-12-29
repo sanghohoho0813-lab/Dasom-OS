@@ -173,6 +173,35 @@ describe('편집기 저장 충돌', () => {
     expect(server.tasks.get(task.id)).toMatchObject({ title: '세금계산서 발행 확인', memo: '쓰다 만 메모' });
   });
 
+  it('저장됐는지 모르는 수정을 원래 값으로 되돌리면(7차), 바뀐 것이 없어 보여도 서버까지 되돌린다', async () => {
+    const session = createEditSession('tasks', local());
+    const arrived = async (patch: Partial<Task>) => {
+      server.changeElsewhere(task.id, patch); // 서버에는 들어갔다
+      return false; // 화면은 실패로 안다
+    };
+    expect(await session.submit({ title: '세금계산서 발행', memo: '잘못 고친 메모' }, arrived)).toBe(false);
+    // 아직 서버를 다시 읽지 못했다: 화면의 값(원래 값)과 같아도 보낸다
+    expect(await session.submit({ title: '세금계산서 발행', memo: null }, save)).toBe(true);
+    expect(server.tasks.get(task.id)!.memo).toBeNull();
+
+    // 다시 읽은 뒤에 되돌려도 마찬가지
+    const s2 = createEditSession('tasks', local());
+    expect(await s2.submit({ title: '세금계산서 발행', memo: '또 잘못 고친 메모' }, arrived)).toBe(false);
+    await refreshData({ fresh: true });
+    expect(await s2.submit({ title: '세금계산서 발행', memo: null }, save)).toBe(true);
+    expect(server.tasks.get(task.id)!.memo).toBeNull();
+    expect(messages().filter((m) => m.includes('먼저 바뀌었어요'))).toHaveLength(0);
+  });
+
+  it('저장한 뒤 시트가 계속 열려 있으면(7차, 메모 → 업무 전환 실패) 내 저장을 다른 기기의 변경으로 보지 않고, 되돌릴 수도 있다', async () => {
+    const session = createEditSession('tasks', local());
+    expect(await session.submit({ title: '세금계산서 발행', memo: '더함' }, save)).toBe(true);
+    expect(await session.submit({ title: '세금계산서 발행', memo: '더함 또 더함' }, save)).toBe(true);
+    expect(await session.submit({ title: '세금계산서 발행', memo: null }, save)).toBe(true);
+    expect(server.tasks.get(task.id)!.memo).toBeNull();
+    expect(messages().filter((m) => m.includes('먼저 바뀌었어요'))).toHaveLength(0);
+  });
+
   it('두 기기에서 똑같은 값으로 바꿨으면(7차) 충돌이 아니다', async () => {
     const session = createEditSession('tasks', local());
     server.changeElsewhere(task.id, { title: '같은 제목' });

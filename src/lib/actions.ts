@@ -150,9 +150,8 @@ async function completeTaskOnce(id: Id, extra: Partial<Task>, editor?: EditorSav
     }
   }
   // 다음 회차를 먼저 저장해야 완료 업무가 참조(FK)할 수 있다
-  // 앞서 만들어 두었다가 사용자가 이미 고친 다음 회차가 있으면 그대로 잇는다
-  const ready = spawned && state().tasks.find((x) => x.id === spawned!.id && x.version > 1);
-  if (spawned && !ready && !(await createRow('tasks', spawned))) {
+  // 이미 있으면(다른 기기가 먼저 완료했거나, 앞서 만들어 두고 고친 것) 덮어쓰지 않고 그대로 잇는다
+  if (spawned && !(await createRow('tasks', spawned, { derived: true }))) {
     await tidyNext(id, spawned.id);
     return false;
   }
@@ -346,9 +345,14 @@ async function convertNoteOnce(noteId: Id): Promise<Task | null> {
   const { title, memo } = noteToTaskTitle(n.body);
   if (!title) return null;
   const task = makeTask({ id: taskIdFor(`${n.id}:task`), title, memo, business_id: n.business_id, scope: n.scope, source_note_id: n.id });
-  const saved = await createRow('tasks', task);
+  const saved = await createRow('tasks', task, { derived: true });
   if (!saved) return null;
-  await patchRow('notes', noteId, { converted_task_id: saved.id });
+  const link = { converted_task_id: saved.id };
+  const editor: EditorSave = { conflict: false };
+  if (!(await patchRow('notes', noteId, link, editor)) && editor.conflict && (await refreshData({ fresh: true }))) {
+    // 다른 기기가 메모를 먼저 바꿨다. 그쪽에서 이미 전환했으면 할 일이 없고, 아니면 '전환됨' 표시만 다시 붙인다
+    if (state().notes.find((x) => x.id === noteId)?.converted_task_id !== saved.id) await patchRow('notes', noteId, link);
+  }
   toast('메모를 업무로 전환했어요');
   return saved;
 }
@@ -404,7 +408,8 @@ async function saveChildren(rows: readonly ChildRow[]): Promise<ChildRow[]> {
   const failed: ChildRow[] = [];
   for (const c of rows) {
     if ((state()[c.table] as { id: Id }[]).some((r) => r.id === c.row.id)) continue; // 이미 들어가 있음(지운 것도 되살리지 않는다)
-    if (!(c.table === 'milestones' ? await createRow('milestones', c.row) : await createRow('links', c.row))) failed.push(c);
+    const saved = c.table === 'milestones' ? await createRow('milestones', c.row, { derived: true }) : await createRow('links', c.row, { derived: true });
+    if (!saved) failed.push(c);
   }
   return failed;
 }
@@ -538,21 +543,32 @@ export async function updateMilestone(id: Id, patch: Partial<Milestone>): Promis
   return patchRow('milestones', id, clean);
 }
 
-/** id: 고칠 항목. newRowId: 새로 만들 때 화면이 정한 번호(다시 눌러도 한 번만 생기게) */
-export async function saveContact(business_id: Id, input: Partial<Contact> & { name: string }, id?: Id, newRowId?: Id) {
-  const clean = {
-    name: cleanText(input.name, 60),
-    role: cleanText(input.role ?? '', 60) || null,
-    phone: cleanText(input.phone ?? '', 40) || null,
-    email: cleanText(input.email ?? '', 200) || null,
-    memo: cleanText(input.memo ?? '', 2000) || null,
-  };
-  if (!clean.name) {
-    toast('이름을 입력해 주세요.', { tone: 'error' });
-    return false;
+export type ContactFields = Pick<Contact, 'name' | 'role' | 'phone' | 'email' | 'memo'>;
+const CONTACT_LIMITS: Record<keyof ContactFields, number> = { name: 60, role: 60, phone: 40, email: 200, memo: 2000 };
+
+/** 넘겨받은 칸만 다듬는다. 이름을 비웠으면 알리고 null */
+function cleanContact<T extends Partial<ContactFields>>(input: T): T | null {
+  const out: Partial<ContactFields> = {};
+  for (const k of Object.keys(CONTACT_LIMITS) as (keyof ContactFields)[]) {
+    if (k in input) out[k] = (cleanText(input[k] ?? '', CONTACT_LIMITS[k]) || null) as string;
   }
-  if (id) return patchRow('contacts', id, clean);
-  return !!(await createRow('contacts', makeContact({ id: newRowId, business_id, ...clean })));
+  if ('name' in input && !out.name) {
+    toast('이름을 입력해 주세요.', { tone: 'error' });
+    return null;
+  }
+  return out as T;
+}
+
+/** id: 화면이 정한 번호(다시 눌러도 한 번만 생기게) */
+export async function addContact(business_id: Id, input: ContactFields, id?: Id): Promise<boolean> {
+  const clean = cleanContact(input);
+  return !!clean && !!(await createRow('contacts', makeContact({ id, business_id, ...clean })));
+}
+
+/** 바꾼 칸만 저장한다(그사이 다른 기기에서 바뀐 전화번호를 옛 값으로 되돌리지 않게) */
+export async function updateContact(id: Id, patch: Partial<ContactFields>, editor?: EditorSave): Promise<boolean> {
+  const clean = cleanContact(patch);
+  return !!clean && patchRow('contacts', id, clean, editor);
 }
 
 export async function saveLink(business_id: Id, input: { title: string; url: string; kind?: BizLink['kind'] }, id?: Id, newRowId?: Id) {

@@ -4,6 +4,7 @@ import { expandEvents } from '@/lib/domain';
 import { dropDraft, interruptedDraft, isAlreadySaved, pruneDrafts, putDraft, type DraftHit } from '@/lib/drafts';
 import { getRenderContext } from '@/lib/hooks';
 import { addDays, nowTimeKst, todayKst } from '@/lib/dates';
+import { announceUnsaved } from '@/lib/quickAdds';
 import { draftSpace, useData } from '@/lib/store';
 import { toast } from '@/lib/toast';
 import { ui, useUI } from '@/lib/ui';
@@ -12,7 +13,7 @@ import { BusinessEditor } from './BusinessEditor';
 import { EventEditor } from './EventEditor';
 import { NoteEditor } from './NoteEditor';
 import { TaskEditor } from './TaskEditor';
-import { showResumeToast } from './useDraft';
+import { openDraft, showResumeToast } from './useDraft';
 
 const FIRED_KEY = 'dasom:reminders-fired';
 
@@ -91,10 +92,11 @@ function DraftRescue() {
     const space = draftSpace();
     if (!space) return;
     const rows = (k: DraftHit['kind']) => useData.getState()[k] as { id: string; deleted_at: string | null }[];
+    announceUnsaved(space);
     let hit = interruptedDraft(space);
     // 저장은 됐는데 응답을 받기 전에 화면이 사라진 것은 남은 내용이 아니다
-    while (hit && !hit.id && isAlreadySaved(rows(hit.kind), hit.draft)) {
-      dropDraft(space, hit.kind, undefined, hit.draft.uid);
+    while (hit && isAlreadySaved(rows(hit.kind), hit.draft, hit.id)) {
+      dropDraft(space, hit.kind, hit.id, hit.draft.uid);
       hit = interruptedDraft(space);
     }
     if (!hit) return;
@@ -102,13 +104,7 @@ function DraftRescue() {
     putDraft(space, kind, id, { ...draft, closed: true });
     // 그사이 지워진 항목을 고치던 내용은 열 곳이 없다
     if (id && !rows(kind).some((r) => r.id === id && !r.deleted_at)) return;
-    const open = { resume: draft.uid };
-    showResumeToast('저장하지 못한 내용이 남아 있어요', 12000, () => {
-      if (kind === 'tasks') return id ? ui.editTask(id, open) : ui.newTask(undefined, open);
-      if (kind === 'events') return id ? ui.editEvent(id, undefined, open) : ui.newEvent(undefined, open);
-      if (kind === 'notes') return id ? ui.editNote(id, open) : ui.newNote(undefined, open);
-      return id ? ui.editBusiness(id, open) : ui.newBusiness(undefined, open);
-    });
+    showResumeToast('저장하지 못한 내용이 남아 있어요', 12000, () => openDraft(kind, id, draft.uid));
   }, [status]);
   return null;
 }
